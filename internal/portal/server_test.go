@@ -38,6 +38,122 @@ func TestPortalRejectsUnknownViewerMode(t *testing.T) {
 	}
 }
 
+func TestPortalHealthEndpointsExposeBuildIdentity(t *testing.T) {
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ready" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer core.Close()
+
+	cfg := DefaultConfig()
+	cfg.CoreURL = core.URL
+	handler, err := NewHandler(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/health/live", "/health/ready"} {
+		for _, includeBuild := range []bool{false, true} {
+			endpoint := path
+			if includeBuild {
+				endpoint += "?include_build=1"
+			}
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, endpoint, nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("GET %s status = %d body=%s", endpoint, recorder.Code, recorder.Body.String())
+			}
+			var body map[string]any
+			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+				t.Fatalf("GET %s returned invalid JSON: %v", endpoint, err)
+			}
+			build, exists := body["build"]
+			if includeBuild {
+				identity, ok := build.(map[string]any)
+				if !ok || identity["schema_version"] != float64(1) || identity["module"] != "github.com/Nyukimin/RenCrow_PORTAL" {
+					t.Fatalf("GET %s build identity = %#v", endpoint, build)
+				}
+			} else if exists {
+				t.Fatalf("GET %s unexpectedly included build identity", endpoint)
+			}
+		}
+	}
+}
+
+func TestPortalReadinessFailureKeepsBuildIdentityOptIn(t *testing.T) {
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer core.Close()
+
+	cfg := DefaultConfig()
+	cfg.CoreURL = core.URL
+	handler, err := NewHandler(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, includeBuild := range []bool{false, true} {
+		endpoint := "/health/ready"
+		if includeBuild {
+			endpoint += "?include_build=1"
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, endpoint, nil))
+		if recorder.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET %s status = %d body=%s", endpoint, recorder.Code, recorder.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatalf("GET %s returned invalid JSON: %v", endpoint, err)
+		}
+		build, exists := body["build"]
+		if includeBuild {
+			identity, ok := build.(map[string]any)
+			if !ok || identity["schema_version"] != float64(1) || identity["module"] != "github.com/Nyukimin/RenCrow_PORTAL" {
+				t.Fatalf("GET %s build identity = %#v", endpoint, build)
+			}
+		} else if exists {
+			t.Fatalf("GET %s unexpectedly included build identity", endpoint)
+		}
+	}
+}
+
+func TestPortalHealthIgnoresDuplicateBuildIdentityOptIn(t *testing.T) {
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ready" {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer core.Close()
+
+	cfg := DefaultConfig()
+	cfg.CoreURL = core.URL
+	handler, err := NewHandler(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/health/live", "/health/ready"} {
+		endpoint := path + "?include_build=1&include_build=1"
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, endpoint, nil))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d body=%s", endpoint, recorder.Code, recorder.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatalf("GET %s returned invalid JSON: %v", endpoint, err)
+		}
+		if _, exists := body["build"]; exists {
+			t.Fatalf("GET %s unexpectedly included build identity for duplicate opt-in", endpoint)
+		}
+	}
+}
+
 func TestPortalBoardLocalFallbackIsFixedAndHiddenAcrossModes(t *testing.T) {
 	handler, err := NewHandler(DefaultConfig())
 	if err != nil {

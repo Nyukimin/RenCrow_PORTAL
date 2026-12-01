@@ -4,14 +4,20 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"github.com/Nyukimin/RenCrow_PORTAL/internal/buildinfo"
 	"github.com/Nyukimin/RenCrow_PORTAL/internal/purupurusync"
 )
 
 func main() {
+	if buildInfoHandled, buildInfoExitCode := buildinfo.HandleBuildInfoFlag(os.Args[1:], os.Stdout, os.Stderr); buildInfoHandled {
+		os.Exit(buildInfoExitCode)
+	}
+
 	source := flag.String("source", "internal/portal/web/purupuru", "PuruPuruPNGTuber checkout")
 	destination := flag.String("destination", "internal/portal/web/purupuru", "generated runtime destination")
 	character := flag.String("character", "", "extract only this character (comma-separated); empty syncs all")

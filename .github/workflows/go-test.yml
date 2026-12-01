@@ -34,6 +34,16 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+  build-identity-candidates:
+    name: Build catalog identity candidates
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs:
+      - linux-test
+      - windows-build
+      - macos-build
+    uses: ./.github/workflows/build-identity.yml
+    secrets: inherit
+
   windows-build:
     name: Go build and vet (Windows)
     runs-on: windows-latest

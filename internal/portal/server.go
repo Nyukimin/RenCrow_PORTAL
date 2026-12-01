@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/Nyukimin/RenCrow_PORTAL/internal/buildinfo"
 )
 
 //go:embed web/*
@@ -229,9 +231,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/world-poc.css":
 		h.serveWorldPOCAsset(w, r, "web/world-poc.css", "text/css; charset=utf-8")
 	case r.URL.Path == "/health/live":
-		writeJSON(w, http.StatusOK, map[string]any{
+		payload := map[string]any{
 			"ok": true, "status": "live", "service": "rencrow-portal", "runtime": "go",
-		})
+		}
+		addBuildIdentity(r, payload)
+		writeJSON(w, http.StatusOK, payload)
 	case r.URL.Path == "/health/ready":
 		h.serveReadiness(w, r)
 	case strings.HasPrefix(r.URL.Path, "/assets/"):
@@ -1058,32 +1062,54 @@ func (h *handler) serveReadiness(w http.ResponseWriter, r *http.Request) {
 	}
 	request, err := http.NewRequestWithContext(r.Context(), http.MethodGet, strings.TrimRight(h.cfg.CoreURL, "/")+"/ready", nil)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{
+		payload := map[string]any{
 			"ok": false, "status": "error", "service": "rencrow-portal", "runtime": "go",
 			"error_code": "PORTAL_READINESS_FAILED", "error": err.Error(),
-		})
+		}
+		addBuildIdentity(r, payload)
+		writeJSON(w, http.StatusInternalServerError, payload)
 		return
 	}
 	response, err := h.readiness.Do(request)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+		payload := map[string]any{
 			"ok": false, "status": "unavailable", "service": "rencrow-portal", "runtime": "go",
 			"error_code": "PORTAL_CORE_UNAVAILABLE", "core": "unreachable",
-		})
+		}
+		addBuildIdentity(r, payload)
+		writeJSON(w, http.StatusServiceUnavailable, payload)
 		return
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+		payload := map[string]any{
 			"ok": false, "status": "unavailable", "service": "rencrow-portal", "runtime": "go",
 			"error_code": "PORTAL_CORE_UNAVAILABLE", "core_status": response.StatusCode,
-		})
+		}
+		addBuildIdentity(r, payload)
+		writeJSON(w, http.StatusServiceUnavailable, payload)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"ok": true, "status": "ready", "service": "rencrow-portal", "runtime": "go", "core": "ready",
-	})
+	}
+	addBuildIdentity(r, payload)
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func addBuildIdentity(r *http.Request, payload map[string]any) {
+	if includesBuildIdentity(r) {
+		payload["build"] = buildinfo.Snapshot()
+	}
+}
+
+func includesBuildIdentity(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
+	values, ok := r.URL.Query()["include_build"]
+	return ok && len(values) == 1 && values[0] == "1"
 }
 
 func setSecurityHeaders(w http.ResponseWriter) {

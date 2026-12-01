@@ -20,6 +20,7 @@ Config、health、errorを提供します。PORTALはWSLや外部databaseを標�
 `GET /health/live`はPORTAL Go processだけのliveness、`GET /health/ready`はCORE Public APIを
 含むreadinessです。COREへ到達できない場合もprocessはliveのまま、readinessだけが503と
 `status=unavailable`を返します。
+Build identityの取得方法とPORTAL artifact一覧は[owner wiring](docs/build-identity.md)を参照してください。共通schemaは中央の[build identity仕様](https://github.com/Nyukimin/RenCrow_EcoSystem/blob/main/docs/build-identity.md)が正本です。
 
 ## モード
 
