@@ -42,7 +42,9 @@ test("legacy CORE rest keeps all eight WORLD residents and heartbeat labels visi
     { ...rest, phase: "sleeping" }, { ...rest, task_id: "private" }, { ...rest, revision: 0 }]) {
     const bad = structuredClone(snapshot);
     bad.actors[0].current_activity = invalid;
-    assert.throws(() => context.window.houseWorldHome.validateSnapshot(bad), /current_activity is invalid/);
+    const safe = context.window.houseWorldHome.validateSnapshot(bad);
+    assert.equal(safe.actors.length, 8);
+    assert.equal(safe.actors[0].current_activity, undefined);
   }
   assert.equal(context.window.houseWorldHome.validateSnapshot(snapshot).actors.length, 8, "valid recovery remains accepted");
 });

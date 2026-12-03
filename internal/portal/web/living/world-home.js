@@ -80,8 +80,7 @@
         throw new Error("WORLD snapshot mirror_pose_completions is invalid");
       }
       var accepted = { id: actor.id, room_id: actor.room_id, position: actor.position.slice() };
-      if (actor.current_activity !== undefined) {
-        if (!global.RenCrowCurrentActivity || !global.RenCrowCurrentActivity.isValid(actor.current_activity, actor.id)) throw new Error("WORLD snapshot current_activity is invalid");
+      if (global.RenCrowCurrentActivity?.isValid(actor.current_activity, actor.id)) {
         accepted.current_activity = {
           kind: actor.current_activity.kind,
           label: actor.current_activity.label,
@@ -155,6 +154,37 @@
       distance: distance,
       segmentIndex: segment
     };
+  }
+
+  // Display anchors from WORLD examples/house-105/home-layout.json for this scene hash.
+  var beds = {
+    mio: { room_id: "upper-room-2-1", position: [-10.65, 4.41, -1] },
+    shiro: { room_id: "upper-room-2-2", position: [-4.7, 4.41, -1] },
+    kuro: { room_id: "upper-room-2-3", position: [1.55, 4.41, -1] },
+    midori: { room_id: "upper-room-2-4", position: [10.5, 4.41, -0.4] },
+    aka: { room_id: "upper-room-3-1", position: [-9, 8.12, -1.05] },
+    ao: { room_id: "upper-room-3-2", position: [-2.95, 7.71, -0.09] },
+    kin: { room_id: "upper-room-3-3", position: [2.78, 7.675, -0.05] },
+    gin: { room_id: "attic-window", position: [7.56, 7.71, -1.54] }
+  };
+
+  function residentDisplaySnapshot(snapshot, heartbeat, now) {
+    var residents = new Map(snapshot?.actors.map(actor => [actor.id, actor]));
+    var tasks = new Map(heartbeat.map(task => [task.actor_id, task]));
+    var actors = RESIDENT_IDS.map(function (id) {
+      var actor = residents.get(id);
+      var task = tasks.get(id);
+      var activity = task?.current_activity;
+      if (!actor || task?.state !== "running" || !activity ||
+          ["rest", "evaluating", "sleep"].includes(activity.kind) || activity.phase === "assigned") {
+        return { id: id, ...beds[id], active_kind: "sleep" };
+      }
+      return { ...actor, current_activity: activity };
+    });
+    var visitor = residents.get("lumina");
+    if (visitor) actors.push(visitor);
+    return { scene_sha256: HOUSE_SHA256, state_seq: snapshot?.state_seq ?? 0,
+      observed_at: snapshot?.observed_at ?? now, actors: actors };
   }
 
   function createTimeline() {
@@ -236,6 +266,7 @@
     roomLabels: ROOM_LABELS,
     mirrorPoses: MIRROR_POSES,
     validateSnapshot: validateSnapshot,
+    residentDisplaySnapshot: residentDisplaySnapshot,
     createTimeline: createTimeline,
     describeActor: describeActor,
     roomLabel: roomLabel

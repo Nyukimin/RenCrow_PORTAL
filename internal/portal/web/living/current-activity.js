@@ -35,6 +35,8 @@
     if (keys.length !== 4 || keys.join(",") !== "kind,label,phase,revision" ||
         typeof value.kind !== "string" || typeof value.label !== "string" || typeof value.phase !== "string" ||
         !Number.isSafeInteger(value.revision) || value.revision <= 0) return false;
+    if (value.kind === "hobby" && value.phase === "assigned") return value.label === "読書の割当済み";
+    if (value.kind === "hobby" && value.label === "読書中") return value.phase === "active";
     var labels = labelsByKind[value.kind];
     var phases = phasesByKind[value.kind];
     if (!labels || !phases || !labels.includes(value.label) || !phases.includes(value.phase)) return false;

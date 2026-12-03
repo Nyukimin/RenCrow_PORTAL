@@ -321,9 +321,11 @@ test("WORLD snapshot preserves only the canonical current activity descriptor", 
   const current_activity = { kind: "sleep", label: "就寝中", phase: "sleeping", revision: 9 };
   const accepted = worldHome.validateSnapshot(snapshot({ id: "mio", room_id: "upper-room-2-1", position: [0, 0, 0], current_activity }));
   assert.deepEqual(JSON.parse(JSON.stringify(accepted.actors[0].current_activity)), current_activity);
-  assert.throws(() => worldHome.validateSnapshot(snapshot({
+  const sanitized = worldHome.validateSnapshot(snapshot({
     id: "mio", room_id: "upper-room-2-1", position: [0, 0, 0], current_activity: { ...current_activity, label: "private title" }
-  })), /current_activity/);
+  }));
+  assert.equal(sanitized.actors[0].current_activity, undefined);
+  assert.equal(sanitized.actors[0].room_id, "upper-room-2-1");
 });
 
 test("WORLD sample exposes server time derived from observed_at and monotonic receipt time", () => {
@@ -545,7 +547,7 @@ test("scene freshness changes disable only the pose gate and a new accepted snap
     currentTime: () => now,
     updateResidentWorldPositions() { updates += 1; },
   };
-  vm.runInNewContext(`${sourceBetween("    function setWorldHomeSnapshot(snapshot) {", "    function worldHomeReady() {")}`, sandbox);
+  vm.runInNewContext(`${sourceBetween("    function setWorldHomeSnapshot(snapshot, receivedAt = currentTime()) {", "    function worldHomeReady() {")}`, sandbox);
 
   assert.equal(sandbox.setWorldHomeSnapshotFresh(false), true);
   assert.equal(sandbox.worldHomeSnapshotCurrent, false);
@@ -799,4 +801,22 @@ test("active WORLD activity takes precedence over a simultaneous dining seat", (
   const sampled = timeline.sample("mio", 1000);
   assert.equal(sampled.actor.active_kind, "sleep");
   assert.equal("seat_id" in sampled.actor, false, "the validated WORLD timeline keeps active_kind precedence");
+});
+
+test("resident display starts in eight distinct beds and reconciles each running task independently", () => {
+  const display = worldHome.residentDisplaySnapshot;
+  const asleep = display(null, [], observedAt).actors;
+  assert.equal(new Set(asleep.map(a => a.room_id)).size, 8);
+  assert.ok(asleep.every(a => a.active_kind === "sleep"));
+  const source = snapshot(asleep.map(a => ({ id: a.id, room_id: "living", position: [0, 0, 0] })));
+  const reading = {kind:"hobby", label:"読書中", phase:"active", revision:2};
+  const tasks = source.actors.map(a => ({actor_id:a.id, state:"running", current_activity:reading}));
+  tasks[0].state = "paused";
+  delete tasks[1].current_activity;
+  const projected = display(source, tasks, observedAt);
+  assert.deepEqual(projected.actors.slice(0,2), asleep.slice(0,2));
+  assert.ok(projected.actors.slice(2).every(a => a.room_id === "living"));
+  tasks[0].state = "running";
+  assert.equal(display(source,tasks,observedAt).actors[0].room_id, "living");
+  assert.deepEqual(display(source,[],observedAt).actors, asleep);
 });

@@ -50,7 +50,7 @@
   const houseAssetVerified = living?.dataset.houseAssetVerified === "true" &&
     living?.dataset.houseSha256?.toLowerCase() === worldHome?.houseSHA256;
   const heartbeatActors = new Set(["mio", "shiro", "kuro", "midori", "aka", "ao", "kin", "gin"]);
-  const heartbeatStates = new Set(["waiting", "checking", "running", "stopping"]);
+  const heartbeatStates = new Set(["paused", "waiting", "checking", "running", "stopping"]);
   const heartbeatActivities = new Set(["board", "private", "game", "foreground", "routine", "task"]);
   const heartbeatRoutineAvailability = new Set(["available", "disabled", "unavailable"]);
   const heartbeatOngoingActivities = new Set(["rest", "sleep_window", "waiting", "moving_home", "sofa_reading", "sofa_chat", "dining_tea", "dining_tea_chat"]);
@@ -64,6 +64,7 @@
     task: "作業中",
   };
   const heartbeatStateLabels = {
+    paused: "一時停止中",
     waiting: "待機中",
     checking: "確認中",
     running: "実行中",
@@ -88,6 +89,8 @@
   let scene = null;
   let worldHomeLive = false;
   let worldHomeLatest = null;
+  let worldHomeReceivedAt;
+  let worldHomeFresh = false;
   let worldHomePollTimer = null;
   let worldHomeRequestVersion = 0;
   let heartbeatBubbles = [];
@@ -158,6 +161,7 @@
 
   function clearHeartbeatBubbles() {
     heartbeatBubbles = [];
+    if (worldHomeLive) renderWorldResidents();
     callScene("setHeartbeatBubbles", heartbeatBubbles);
   }
 
@@ -173,7 +177,7 @@
   }
 
   function heartbeatPollingAllowed() {
-    return Boolean(scene) && activeView === "workplace" && document.visibilityState === "visible";
+    return Boolean(scene) && (worldHomeLive || activeView === "workplace") && document.visibilityState === "visible";
   }
 
   function presentHeartbeatResponse(payload) {
@@ -241,7 +245,7 @@
       const title = titleIsPublic && typeof agent.title === "string"
         ? agent.title.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120)
         : "";
-      const projection = { actor_id: agent.actor_id, actor_name: names.get(agent.actor_id) || agent.actor_id, label, title };
+      const projection = { state: agent.state, actor_id: agent.actor_id, actor_name: names.get(agent.actor_id) || agent.actor_id, label, title };
       if (agent.current_activity !== undefined) projection.current_activity = agent.current_activity;
       if (projectedSeatActivity || runningRoutinePassiveActivity) projection.ongoing_activity = agent.ongoing_activity;
       return projection;
@@ -250,6 +254,7 @@
 
   async function pollLivingHeartbeat(generation) {
     const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timeout = controller && window.setTimeout(() => controller.abort(), worldHomeFetchTimeoutMs);
     heartbeatController = controller;
     heartbeatInFlight = true;
     try {
@@ -265,10 +270,12 @@
       const bubbles = presentHeartbeatResponse(await response.json());
       if (generation !== heartbeatGeneration || !heartbeatPollingAllowed()) return;
       heartbeatBubbles = bubbles;
-      callScene("setHeartbeatBubbles", heartbeatBubbles);
+      if (worldHomeLive) renderWorldResidents();
+      else callScene("setHeartbeatBubbles", heartbeatBubbles);
     } catch {
       if (generation === heartbeatGeneration) clearHeartbeatBubbles();
     } finally {
+      if (timeout != null) window.clearTimeout(timeout);
       if (heartbeatController === controller) {
         heartbeatController = null;
         heartbeatInFlight = false;
@@ -486,24 +493,27 @@
     }
   }
 
-  function showWorldHomeSnapshot(snapshot) {
-    const accepted = worldHome.validateSnapshot(snapshot);
-    if (!scene?.worldHomeReady?.() || !scene.setWorldHomeSnapshot(accepted)) {
-      throw new Error("HOUSE model is not ready for WORLD data");
-    }
-    worldHomeLatest = accepted;
-    callScene("setHeartbeatBubbles", accepted.actors.filter(actor => actor.current_activity).map(actor => ({
-      actor_id: actor.id,
-      actor_name: names.get(actor.id) || actor.id,
-      current_activity: actor.current_activity,
-      label: actor.current_activity.label
-    })));
+  function renderWorldResidents() {
+    if (!scene?.worldHomeReady?.()) return;
+    const accepted = worldHome.residentDisplaySnapshot(worldHomeLatest, heartbeatBubbles, new Date().toISOString());
+    if (!scene.setWorldHomeSnapshot(accepted, worldHomeReceivedAt)) throw new Error("HOUSE resident display unavailable");
+    if (!worldHomeFresh) scene.setWorldHomeSnapshotFresh(false);
+    const awake = new Set(accepted.actors.filter(actor => actor.current_activity).map(actor => actor.id));
+    callScene("setHeartbeatBubbles", heartbeatBubbles.filter(bubble => awake.has(bubble.actor_id)));
     const actors = new Map(accepted.actors.map((actor) => [actor.id, actor]));
     cards.forEach((card) => {
       const status = card.querySelector(".resident-status");
       const actor = actors.get(card.dataset.card);
       if (status) status.textContent = actor ? worldHome.describeActor(actor) : "WORLD 状態未取得";
     });
+  }
+
+  function showWorldHomeSnapshot(snapshot) {
+    const accepted = worldHome.validateSnapshot(snapshot);
+    worldHomeLatest = accepted;
+    worldHomeReceivedAt = performance.now();
+    worldHomeFresh = true;
+    renderWorldResidents();
     if (worldHomeObservedAt) {
       worldHomeObservedAt.textContent = `観測 ${new Date(accepted.observed_at).toLocaleString()}`;
       worldHomeObservedAt.hidden = false;
@@ -527,6 +537,7 @@
       scheduleWorldHomePoll(version);
       return;
     }
+    if (!worldHomeLatest) renderWorldResidents();
     let timeoutTimer = null;
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     try {
@@ -552,8 +563,9 @@
     } catch (error) {
       if (!worldHomeLive || version !== worldHomeRequestVersion) return;
       console.warn("WORLD HOUSE snapshot unavailable", error);
+      worldHomeFresh = false;
       callScene("setWorldHomeSnapshotFresh", false);
-      setWorldHomeStatus(worldHomeLatest ? "接続不可 · 最終受信状態を保持" : "接続不可 · 住人を非表示", true);
+      setWorldHomeStatus(worldHomeLatest ? "接続不可 · 最終受信状態を保持" : "接続不可 · 自室で待機", true);
       if (!worldHomeLatest) {
         cards.forEach((card) => {
           const status = card.querySelector(".resident-status");
@@ -581,6 +593,8 @@
       void pollWorldHome(worldHomeRequestVersion);
     } else {
       worldHomeLatest = null;
+      worldHomeFresh = false;
+      worldHomeReceivedAt = undefined;
       if (worldHomeObservedAt) worldHomeObservedAt.hidden = true;
       cards.forEach((card) => {
         const status = card.querySelector(".resident-status");

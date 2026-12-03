@@ -2498,15 +2498,15 @@
       return Boolean(worldHomeTimeline);
     }
 
-    function setWorldHomeSnapshot(snapshot) {
+    function setWorldHomeSnapshot(snapshot, receivedAt = currentTime()) {
       if (!worldHomeMode || !houseAssetVerified || !modelLoaded || !worldHomeTimeline) return false;
       try {
-        worldHomeTimeline.accept(snapshot, currentTime());
+        worldHomeTimeline.accept(snapshot, receivedAt);
       } catch (error) {
         return false;
       }
       if (!hobbyCatalog) loadHobbyCatalog();
-      worldHomeSnapshotCurrent = true;
+      worldHomeSnapshotCurrent = worldHomeTimeline.isFresh(currentTime());
       updateResidentWorldPositions();
       return true;
     }

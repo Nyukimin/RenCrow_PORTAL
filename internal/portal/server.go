@@ -174,7 +174,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 // Fingerprint the small assets that must update together on /living.
 func livingAssetVersion() (string, error) {
 	digest := sha256.New()
-	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "world-home.js", "hobby-motion.js", "scene.js", "living.js"} {
+	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "current-activity.js", "world-home.js", "hobby-motion.js", "scene.js", "living.js"} {
 		file, err := webFiles.ReadFile("web/living/" + name)
 		if err != nil {
 			return "", fmt.Errorf("リビングのアセット %s を読む: %w", name, err)
@@ -485,7 +485,7 @@ func projectLivingHeartbeat(body []byte) (livingHeartbeatResponse, error) {
 		"mio": true, "shiro": true, "kuro": true, "midori": true,
 		"aka": true, "ao": true, "kin": true, "gin": true,
 	}
-	allowedStates := map[string]bool{"waiting": true, "checking": true, "running": true, "stopping": true}
+	allowedStates := map[string]bool{"paused": true, "waiting": true, "checking": true, "running": true, "stopping": true}
 	allowedActivities := map[string]bool{"board": true, "private": true, "game": true, "foreground": true, "routine": true, "task": true}
 	allowedRoutineAvailability := map[string]bool{"available": true, "disabled": true, "unavailable": true}
 	allowedOngoingActivity := map[string]bool{
@@ -510,7 +510,9 @@ func projectLivingHeartbeat(body []byte) (livingHeartbeatResponse, error) {
 		if len(agent.CurrentActivityRaw) > 0 {
 			currentActivity, err = parseLivingCurrentActivity(agent.CurrentActivityRaw, agent.ActorID)
 			if err != nil {
-				return livingHeartbeatResponse{}, fmt.Errorf("invalid living heartbeat current activity")
+				// Isolate an unusable descriptor and its dependent annotations.
+				projected.Agents = append(projected.Agents, livingHeartbeatAgent{ActorID: agent.ActorID, State: agent.State})
+				continue
 			}
 			agent.CurrentActivityRaw, err = json.Marshal(currentActivity)
 			if err != nil {
@@ -597,10 +599,13 @@ func validLivingCurrentActivity(activity livingCurrentActivity, actorID string) 
 		partner := map[string]string{"ミオ": "mio", "シロ": "shiro", "ミドリ": "midori", "クロ": "kuro", "アカ": "aka", "アオ": "ao", "キン": "kin", "ギン": "gin"}[strings.TrimSuffix(activity.Label, "と会話中")]
 		return strings.HasSuffix(activity.Label, "と会話中") && partner != "" && partner != actorID
 	case "hobby":
+		if activity.Phase == "assigned" {
+			return activity.Label == "読書の割当済み"
+		}
 		if activity.Phase != "active" {
 			return false
 		}
-		if activity.Label == "趣味中" {
+		if activity.Label == "趣味中" || activity.Label == "読書中" {
 			return true
 		}
 		hobbies := map[string]map[string]bool{

@@ -38,7 +38,7 @@ func TestLivingLegacyRestRelayAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := func(want int) {
+	request := func(want int, wantRest bool) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/living/heartbeat", nil))
@@ -50,15 +50,21 @@ func TestLivingLegacyRestRelayAndRecovery(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || len(got.Agents) != 8 {
 				t.Fatalf("missing eight-actor projection: %s", rec.Body.String())
 			}
+			if !wantRest {
+				if got.Agents[5].ActorID != "ao" || got.Agents[5].CurrentActivityRaw != nil {
+					t.Fatalf("unexpected projection of invalid descriptor: %s", rec.Body.String())
+				}
+				return
+			}
 			current, err := parseLivingCurrentActivity(got.Agents[5].CurrentActivityRaw, "ao")
 			if err != nil || current.Kind != "rest" || current.Label != "休憩中" {
 				t.Fatalf("rest descriptor lost: %v %v", current, err)
 			}
 		}
 	}
-	request(http.StatusOK)
+	request(http.StatusOK, true)
 	actor["state"] = "waiting"
-	request(http.StatusOK)
+	request(http.StatusOK, true)
 	actor["state"] = "running"
 	for _, mutation := range []struct {
 		key   string
@@ -69,7 +75,11 @@ func TestLivingLegacyRestRelayAndRecovery(t *testing.T) {
 	} {
 		before := actor[mutation.key]
 		actor[mutation.key] = mutation.value
-		request(http.StatusServiceUnavailable)
+		if mutation.key == "current_activity" {
+			request(http.StatusOK, false)
+		} else {
+			request(http.StatusServiceUnavailable, false)
+		}
 		actor[mutation.key] = before
 	}
 	for _, mutation := range []struct {
@@ -80,12 +90,12 @@ func TestLivingLegacyRestRelayAndRecovery(t *testing.T) {
 	} {
 		before, exists := activity[mutation.key]
 		activity[mutation.key] = mutation.value
-		request(http.StatusServiceUnavailable)
+		request(http.StatusOK, false)
 		if exists {
 			activity[mutation.key] = before
 		} else {
 			delete(activity, mutation.key)
 		}
 	}
-	request(http.StatusOK)
+	request(http.StatusOK, true)
 }

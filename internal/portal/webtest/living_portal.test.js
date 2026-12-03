@@ -32,6 +32,7 @@ function worldHomePollHarness(fetcher) {
     worldHomePollTimer: null,
     worldHomeFetchTimeoutMs: 5000,
     worldHomeLatest: retained,
+    worldHomeFresh: true,
     houseAssetVerified: true,
     scene: {
       worldHomeReady() { return true; },
