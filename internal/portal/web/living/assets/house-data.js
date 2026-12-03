@@ -117,7 +117,20 @@ window.housePreviewData = {
       ["Book_09.",24,27], ["Book_10.",24,27], ["Book_11.",24,27],
       ["Spine band.",288,335], ["V2_book_page_block.",288,335]
     ] },
-    { "name": "cloak", "remove": true, "objects": [
+    { "name": "mio-clothing-rack", "remove": true, "objects": [
+      "Clothes hanger.001_v4__render_mesh",
+      "Clothes hanger.002_v4__render_mesh",
+      "Clothes hanger_v4__render_mesh",
+      "Clothing rack upright.001_v4",
+      "Clothing rack upright_v4",
+      "Clothing rail_v4",
+      "Hanging garment.001_v4",
+      "Hanging garment.002_v4",
+      "Hanging garment_v4",
+      "Rack base.001_v4",
+      "Rack base_v4"
+    ] },
+    { "name": "cloak", "offset": [-2.42,0,-0.43], "objects": [
       "Cloak hook_v4", "Draped navy cloak_v4", "V2_cloak_gold_edging_v4__render_mesh"
     ] },
     { "name": "hanging-plant", "offset": [0.52,0,2.0], "objects": [
