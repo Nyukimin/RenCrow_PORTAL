@@ -809,8 +809,8 @@ test("resident display starts in eight distinct beds and reconciles each running
   assert.equal(new Set(asleep.map(a => a.room_id)).size, 8);
   assert.ok(asleep.every(a => a.active_kind === "sleep"));
   const source = snapshot(asleep.map(a => ({ id: a.id, room_id: "living", position: [0, 0, 0] })));
-  const reading = {kind:"hobby", label:"読書中", phase:"active", revision:2};
-  const tasks = source.actors.map(a => ({actor_id:a.id, state:"running", current_activity:reading}));
+  const work = {kind:"work", label:"作業中", phase:"working", revision:2};
+  const tasks = source.actors.map(a => ({actor_id:a.id, state:"running", current_activity:work}));
   tasks[0].state = "paused";
   delete tasks[1].current_activity;
   const projected = display(source, tasks, observedAt);
@@ -819,4 +819,26 @@ test("resident display starts in eight distinct beds and reconciles each running
   tasks[0].state = "running";
   assert.equal(display(source,tasks,observedAt).actors[0].room_id, "living");
   assert.deepEqual(display(source,[],observedAt).actors, asleep);
+});
+
+test("active readers occupy distinct shared seats and release them on task changes", () => {
+  const activity = {kind: "hobby", label: "読書中", phase: "active", revision: 2};
+  const source = snapshot(worldHome.residentIds.map(id => ({
+    id, room_id: "living", position: [0, 0, 0], active_kind: "move"
+  })));
+  const tasks = source.actors.map(actor => ({actor_id: actor.id, state: "running", current_activity: activity}));
+  const project = () => worldHome.validateSnapshot(worldHome.residentDisplaySnapshot(source, tasks, observedAt)).actors;
+  const reading = project();
+  assert.equal(new Set(reading.map(actor => actor.seat_id)).size, 8);
+  assert.deepEqual(reading.map(actor => actor.room_id).sort(), [...Array(6).fill("dining"), "living", "living"]);
+  assert.ok(reading.every(actor => actor.seat_action === "read" && !actor.active_kind));
+  tasks[0].state = "paused";
+  assert.equal(project()[0].active_kind, "sleep");
+  assert.deepEqual(project().slice(1), reading.slice(1));
+  tasks[1].current_activity = {kind: "work", label: "作業中", phase: "working", revision: 3};
+  Object.assign(source.actors[1], {room_id: "living", seat_id: "sofa"});
+  delete source.actors[1].active_kind;
+  tasks[0].state = "running";
+  assert.equal(project()[1].seat_id, "sofa");
+  assert.notEqual(project()[0].seat_id, "sofa");
 });

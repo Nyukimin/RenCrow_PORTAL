@@ -93,11 +93,11 @@
         accepted.visit_until = actor.visit_until;
       }
       var validSeat = actor.seat_id === "desk-" + actor.id && actor.room_id === "living" ||
-        ["sofa", "sofa-guest"].includes(actor.seat_id) && actor.room_id === "living" ||
-        ["dining", "dining-guest", "dining-aisle-north", "dining-aisle-south", "dining-window-north", "dining-window-south"].includes(actor.seat_id) && actor.room_id === "dining";
+        Object.hasOwn(readingSeats, actor.seat_id) && readingSeats[actor.seat_id].room === actor.room_id;
       if (validSeat && !actor.active_kind) {
         accepted.seat_id = actor.seat_id;
         if (["type", "notes", "review", "talk"].includes(actor.seat_action) ||
+            (actor.seat_action === "read" && Object.hasOwn(readingSeats, actor.seat_id)) ||
             (actor.id === "lumina" && actor.seat_action === "relax")) accepted.seat_action = actor.seat_action;
       }
       ["active_kind", "active_pose", "activity_started_at", "activity_due_at", "target_room_id", "mirror_pose_completions"].forEach(function (key) {
@@ -168,6 +168,37 @@
     gin: { room_id: "attic-window", position: [7.56, 7.71, -1.54] }
   };
 
+  // Shared seating anchors from the same WORLD layout as the beds.
+  var readingSeats = {
+    "sofa": { room: "living", position: [3.05, 0.21, 0.09] },
+    "sofa-guest": { room: "living", position: [4.67, 0.21, 0.09] },
+    "dining": { room: "dining", position: [10.1, 0.21, 0.85] },
+    "dining-guest": { room: "dining", position: [7.98, 0.21, 0.85] },
+    "dining-aisle-north": { room: "dining", position: [7.98, 0.21, 2.15] },
+    "dining-aisle-south": { room: "dining", position: [7.98, 0.21, -0.48] },
+    "dining-window-north": { room: "dining", position: [10.1, 0.21, 2.15] },
+    "dining-window-south": { room: "dining", position: [10.1, 0.21, -0.48] },
+  };
+
+  function seatReaders(actors) {
+    var occupied = new Set(actors.map(actor => actor.seat_id));
+    var seats = Object.keys(readingSeats);
+    return actors.map(function (actor, index) {
+      var activity = actor.current_activity;
+      if (actor.id === "lumina" || activity?.kind !== "hobby" || activity.phase !== "active" || activity.label !== "読書中") return actor;
+      var id = actor.seat_id;
+      if (!Object.hasOwn(readingSeats, id)) {
+        // A per-resident first choice keeps readers in place as other tasks change.
+        id = occupied.has(seats[index]) ? seats.find(seat => !occupied.has(seat)) : seats[index];
+      }
+      if (!id) return actor;
+      occupied.add(id);
+      var seat = readingSeats[id];
+      return { id: actor.id, room_id: seat.room, position: seat.position.slice(),
+        seat_id: id, seat_action: "read", current_activity: activity };
+    });
+  }
+
   function residentDisplaySnapshot(snapshot, heartbeat, now) {
     var residents = new Map(snapshot?.actors.map(actor => [actor.id, actor]));
     var tasks = new Map(heartbeat.map(task => [task.actor_id, task]));
@@ -184,7 +215,7 @@
     var visitor = residents.get("lumina");
     if (visitor) actors.push(visitor);
     return { scene_sha256: HOUSE_SHA256, state_seq: snapshot?.state_seq ?? 0,
-      observed_at: snapshot?.observed_at ?? now, actors: actors };
+      observed_at: snapshot?.observed_at ?? now, actors: seatReaders(actors) };
   }
 
   function createTimeline() {

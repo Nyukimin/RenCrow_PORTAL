@@ -1279,7 +1279,7 @@
       var heartbeatAction = worldHomeSnapshotCurrent && worldHomeTimeline && worldHomeTimeline.isFresh(currentTime())
         ? heartbeatSeatAction(resident.id, actor, heartbeatSeatActivities.get(resident.id))
         : null;
-      var action = heartbeatAction || actor.seat_action || "sit";
+      var action = actor.seat_action === "read" ? "read" : heartbeatAction || actor.seat_action || "sit";
       var kind = actor.seat_id.split("-")[0];
       var time = currentTime() / 1000;
       var state = { position:actor.position, heading:seat.heading, stage:"activity", mix:1, time:time, seatY:seat.y, seatKind:kind };
