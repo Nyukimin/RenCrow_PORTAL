@@ -1554,7 +1554,8 @@
           if (!node || node.parent !== floor) {
             throw new Error("HOUSE_105の家具を配置できません: " + name);
           }
-          transformHouseLayoutNode(node, group, THREE);
+          if (group.remove) node.removeFromParent();
+          else transformHouseLayoutNode(node, group, THREE);
         });
       });
 

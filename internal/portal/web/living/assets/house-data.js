@@ -106,7 +106,7 @@ window.housePreviewData = {
       ["Book_09.",16,19], ["Book_10.",16,19], ["Book_11.",16,19],
       ["Spine band.",192,239], ["V2_book_page_block.",192,239]
     ] },
-    { "name": "east-bookcase", "offset": [2.95,0,7.16], "objects": [
+    { "name": "east-bookcase", "remove": true, "objects": [
       "Shelf back.006_v4", "Shelf board.030_v4", "Shelf board.031_v4",
       "Shelf board.032_v4", "Shelf board.033_v4", "Shelf board.034_v4",
       "Shelf upright.012_v4", "Shelf upright.013_v4"
@@ -117,7 +117,7 @@ window.housePreviewData = {
       ["Book_09.",24,27], ["Book_10.",24,27], ["Book_11.",24,27],
       ["Spine band.",288,335], ["V2_book_page_block.",288,335]
     ] },
-    { "name": "cloak", "offset": [-2.42,0,-0.43], "objects": [
+    { "name": "cloak", "remove": true, "objects": [
       "Cloak hook_v4", "Draped navy cloak_v4", "V2_cloak_gold_edging_v4__render_mesh"
     ] },
     { "name": "hanging-plant", "offset": [0.52,0,2.0], "objects": [
