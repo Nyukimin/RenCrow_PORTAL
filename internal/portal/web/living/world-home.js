@@ -218,12 +218,63 @@
       observed_at: snapshot?.observed_at ?? now, actors: seatReaders(actors) };
   }
 
-  function createTimeline() {
+  // Join measured WORLD paths at their shared waypoints. Keep this graph local
+  // to the verified house; no movement request is sent to WORLD.
+  function waypointGraph(paths) {
+    var graph = new Map();
+    function link(a, b) {
+      var key = a.join(",");
+      if (!graph.has(key)) graph.set(key, new Map());
+      graph.get(key).set(b.join(","), b);
+    }
+    for (var path of paths) {
+      for (var i = 1; i < path.length; i++) {
+        link(path[i - 1], path[i]);
+        link(path[i], path[i - 1]);
+      }
+    }
+    return graph;
+  }
+
+  function walkPath(graph, start, destination, segment) {
+    var goal = destination.join(",");
+    var queue = [start];
+    var previous = new Map([[start.join(","), null]]);
+    for (var point of queue) {
+      var key = point.join(",");
+      if (key === goal) {
+        var path = [];
+        while (point) {
+          path.push(point);
+          point = previous.get(point.join(","));
+        }
+        return path.reverse();
+      }
+      // On a mid-stride change, rejoin the same corridor at either end.
+      var neighbors = graph.get(key)?.values() || (point === start ? segment : []);
+      for (var next of neighbors) {
+        var nextKey = next.join(",");
+        if (!previous.has(nextKey)) {
+          previous.set(nextKey, point);
+          queue.push(next);
+        }
+      }
+    }
+    return [];
+  }
+
+  function displayStop(actor) {
+    return actor && (actor.active_kind === "sleep" || actor.seat_action === "read");
+  }
+
+  function createTimeline(paths = global.housePreviewData?.walkPaths || []) {
+    var graph = waypointGraph(paths);
+    var walks = new Map();
     var current = null;
     var receiptMonotonicMs = 0;
     var actorMetrics = new Map();
 
-    function accept(rawSnapshot, receivedAtMonotonicMs) {
+    function accept(rawSnapshot, receivedAtMonotonicMs, displayTime = receivedAtMonotonicMs) {
       var snapshot = validateSnapshot(rawSnapshot);
       var receivedAt = Number.isFinite(receivedAtMonotonicMs) ? receivedAtMonotonicMs : 0;
       var nextMetrics = new Map();
@@ -233,6 +284,27 @@
           Date.parse(actor.activity_due_at) > Date.parse(actor.activity_started_at);
         if (movement) nextMetrics.set(actor.id, pathMetrics(actor.move_points));
       });
+      var nextWalks = new Map();
+      snapshot.actors.forEach(function (actor) {
+        if (!displayStop(actor) || !graph.size) return;
+        var walk = walks.get(actor.id);
+        var goal = actor.position.join(",");
+        if (walk && walk.goal === goal) {
+          if (displayTime < walk.end) nextWalks.set(actor.id, walk);
+          return;
+        }
+        var old = sample(actor.id, displayTime);
+        if (!old || (!walk && !displayStop(old.actor)) || old.position.join(",") === goal) return;
+        var segment = walk ? walk.points.slice(old.segmentIndex, old.segmentIndex + 2) : [];
+        var points = walkPath(graph, old.position, actor.position, segment);
+        if (points.length < 2) return;
+        var metrics = pathMetrics(points);
+        // Use the same walking speed (scene units per second) as the preview.
+        var pace = global.housePreviewData?.residents.find(r => r.id === actor.id)?.pace || 1.12;
+        nextWalks.set(actor.id, { goal, points, metrics, start: displayTime,
+          end: displayTime + 1000 * metrics.total / pace, room: old.actor.room_id });
+      });
+      walks = nextWalks;
       current = snapshot;
       receiptMonotonicMs = receivedAt;
       actorMetrics = nextMetrics;
@@ -246,6 +318,15 @@
       var observedAt = Date.parse(current.observed_at);
       var serverNow = observedAt + (Number.isFinite(nowMonotonicMs) ? nowMonotonicMs - receiptMonotonicMs : 0);
       if (actor.visit_until && serverNow >= Date.parse(actor.visit_until)) return null;
+      var walk = walks.get(actorId);
+      if (walk && nowMonotonicMs < walk.end) {
+        var progress = (nowMonotonicMs - walk.start) / (walk.end - walk.start);
+        var step = samplePolyline(walk.points, walk.metrics, progress);
+        return { ...step, moving: true, serverNow, actor: {
+          id: actorId, room_id: walk.room, target_room_id: actor.room_id,
+          active_kind: "move", move_points: walk.points, position: step.position
+        } };
+      }
       var metrics = actorMetrics.get(actorId);
       if (!metrics || !metrics.total) {
         return { position: actor.position.slice(), tangent: [0, 0, 0], distance: 0, segmentIndex: 0, moving: false, serverNow: serverNow, actor: actor };

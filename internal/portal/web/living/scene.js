@@ -155,11 +155,10 @@
     var snapshot = timeline.snapshot();
     if (!snapshot) return false;
     return snapshot.actors.some(function (actor) {
-      if (actor.active_kind !== "move" || !Array.isArray(actor.move_points)) return false;
       var sample = timeline.sample(actor.id, now);
-      if (!sample || !sample.moving) return false;
-      var start = actor.move_points[sample.segmentIndex];
-      var end = actor.move_points[sample.segmentIndex + 1];
+      if (!sample?.moving || !Array.isArray(sample.actor.move_points)) return false;
+      var start = sample.actor.move_points[sample.segmentIndex];
+      var end = sample.actor.move_points[sample.segmentIndex + 1];
       if (!start || !end) return false;
       var doorZ = room.layout.z[0];
       var dz = end[2] - start[2];
@@ -1770,7 +1769,13 @@
           upperRooms.forEach(function (room) {
             room.occupied = room.roomId === "attic-window" ?
               atticWindowOccupied(worldHomeTimeline, now, metadata) :
-              worldSnapshot.actors.some(function (actor) { return actor.room_id === room.roomId; });
+              worldSnapshot.actors.some(function (actor) {
+                var sample = worldHomeTimeline.sample(actor.id, now);
+                if (!sample?.moving) return sample?.actor.room_id === room.roomId;
+                var [x, y, z] = sample.position;
+                return x > room.x[0] && x < room.x[1] && z >= room.layout.roomBack && z < room.layout.z[0] &&
+                  y >= room.layout.height && y < room.layout.height + room.layout.doorHeight;
+              });
           });
         }
       } else if (!worldHomeMode) {
@@ -2502,7 +2507,7 @@
     function setWorldHomeSnapshot(snapshot, receivedAt = currentTime()) {
       if (!worldHomeMode || !houseAssetVerified || !modelLoaded || !worldHomeTimeline) return false;
       try {
-        worldHomeTimeline.accept(snapshot, receivedAt);
+        worldHomeTimeline.accept(snapshot, receivedAt, currentTime());
       } catch (error) {
         return false;
       }

@@ -842,3 +842,31 @@ test("active readers occupy distinct shared seats and release them on task chang
   assert.equal(project()[1].seat_id, "sofa");
   assert.notEqual(project()[0].seat_id, "sofa");
 });
+
+test("Shiro walks through her doorway and down the stairs before taking the sofa", () => {
+  const timeline = worldHome.createTimeline(house.walkPaths);
+  const bed = {id:"shiro", room_id:"upper-room-2-2", active_kind:"sleep", position:[-4.7,4.41,-1]};
+  const sofa = {id:"shiro", room_id:"living", seat_id:"sofa-guest", seat_action:"read", position:[4.67,0.21,0.09]};
+  timeline.accept(snapshot(bed), 0);
+  timeline.accept(snapshot(sofa), 0, 1000);
+  const start = timeline.sample("shiro", 1000);
+  assert.deepEqual(start.position, bed.position);
+  assert.equal(start.actor.seat_id, undefined);
+  const steps = start.actor.move_points;
+  for (const point of [[-3,3.72,4.92],[-1.8,3.72,-2.76],[-1.8,0.21,4.83]]) {
+    assert.ok(steps.some(p => p.every((v,i)=>v===point[i])), JSON.stringify(point));
+  }
+  const midway = timeline.sample("shiro", 8000);
+  assert.ok(midway.moving);
+  timeline.accept(snapshot(sofa), 7000, 8000);
+  assert.deepEqual(timeline.sample("shiro", 8000).position, midway.position);
+  timeline.accept(snapshot(bed), 7000, 8000);
+  assert.deepEqual(timeline.sample("shiro", 8000).position, midway.position);
+  assert.equal(timeline.sample("shiro", 120000).actor.active_kind, "sleep");
+  timeline.accept(snapshot(sofa), 120000);
+  assert.equal(timeline.sample("shiro", 120001).moving, true);
+  const arrived = timeline.sample("shiro", 240000);
+  assert.deepEqual(arrived.position, sofa.position);
+  assert.equal(arrived.actor.seat_action, "read");
+  assert.equal(arrived.moving, false);
+});
