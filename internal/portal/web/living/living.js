@@ -17,6 +17,10 @@
   const meetingSummary = document.getElementById("meeting-summary");
   const meetingSlots = document.getElementById("meeting-slots");
   const meetingReturn = document.getElementById("meeting-return");
+  const meetingConveneForm = document.getElementById("meeting-convene-form");
+  const meetingTopicInput = document.getElementById("meeting-topic");
+  const meetingConveneSubmit = document.getElementById("meeting-convene-submit");
+  const meetingConveneStatus = document.getElementById("meeting-convene-status");
   const boardTab = document.getElementById("board-tab");
   const viewMotionToggle = document.getElementById("view-motion-toggle");
   const viewMotionState = document.getElementById("view-motion-state");
@@ -122,6 +126,7 @@
   let meetingController = null;
   let meetingGeneration = 0;
   let meetingInFlight = false;
+  let pendingMeetingConvene = null;
 
   function formatJST(date) {
     const formattedDate = new Intl.DateTimeFormat("ja-JP", {
@@ -676,6 +681,8 @@
     if (occurrence !== null && (typeof occurrence.occurrence_id !== "string" || !occurrence.occurrence_id ||
         !validStatuses.has(occurrence.status) || !meetingParticipants.has(occurrence.facilitator_id) ||
         !Number.isFinite(Date.parse(occurrence.scheduled_at)))) throw new Error("invalid meeting occurrence projection");
+    if (occurrence?.topic != null && (!occurrence.topic.trim() || Array.from(occurrence.topic.trim()).length > 300)) throw new Error("invalid meeting topic projection");
+    if (occurrence?.proposer != null && occurrence.proposer !== "れん") throw new Error("invalid meeting proposer projection");
     const seenParticipants = new Set();
     const rows = meeting.participants.flatMap((participant) => {
       if (!participant || !meetingParticipants.has(participant.participant_id) || seenParticipants.has(participant.participant_id) ||
@@ -694,8 +701,10 @@
     const occurrencePhase = occurrence && ["gathering", "reporting", "answering", "finishing"].includes(occurrence.status)
       ? "進行中"
       : (occurrence?.status === "scheduled" ? "開催前" : "終了済み");
+    const topicSummary = occurrence?.topic ? `　話題: ${occurrence.topic}` : "";
+    const proposerSummary = occurrence?.proposer ? `　提案者: ${occurrence.proposer}` : "";
     meetingSummary.textContent = occurrence
-      ? `${occurrencePhase}の会議: ${meetingStatusLabels[occurrence.status]}　進行役: ${meetingParticipants.get(occurrence.facilitator_id)}`
+      ? `${occurrencePhase}の会議: ${meetingStatusLabels[occurrence.status]}　進行役: ${meetingParticipants.get(occurrence.facilitator_id)}${proposerSummary}${topicSummary}`
       : "会議はまだ開催されていません。次回の予定と確認済みの参加状況を表示します。";
     meetingSlots.replaceChildren(...rows.map((slot) => {
       const row = document.createElement("article");
@@ -755,6 +764,61 @@
     }
   }
 
+  function newMeetingRequestID() {
+    if (typeof window.crypto?.randomUUID === "function") return window.crypto.randomUUID();
+    if (typeof window.crypto?.getRandomValues !== "function") throw new Error("secure UUID generation unavailable");
+    const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  async function submitMeetingConvene(event) {
+    event.preventDefault();
+    if (!meetingTopicInput || !meetingConveneSubmit || !meetingConveneStatus) return;
+    if (!pendingMeetingConvene) {
+      const topic = meetingTopicInput.value.trim();
+      const length = Array.from(topic).length;
+      if (length < 1 || length > 300) {
+        meetingConveneStatus.textContent = "話題は空欄にできません。300文字以内で入力してください。";
+        return;
+      }
+      try {
+        pendingMeetingConvene = { topic, request_id: newMeetingRequestID() };
+      } catch {
+        meetingConveneStatus.textContent = "安全な依頼IDを作成できません。対応ブラウザーでお試しください。";
+        return;
+      }
+    }
+    meetingTopicInput.value = pendingMeetingConvene.topic;
+    meetingTopicInput.disabled = true;
+    meetingConveneSubmit.disabled = true;
+    meetingConveneStatus.textContent = "会議を招集しています…";
+    try {
+      const response = await window.fetch("/api/living/meeting", {
+        method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify(pendingMeetingConvene),
+      });
+      if (response.status !== 202) throw new Error("meeting convene unavailable");
+      const result = await response.json();
+      if (result.request_id !== pendingMeetingConvene.request_id || result.topic !== pendingMeetingConvene.topic || result.proposer !== "れん") {
+        throw new Error("meeting convene response did not match request");
+      }
+      meetingConveneStatus.textContent = `提案者: ${result.proposer}　会議を招集しました: ${result.topic}`;
+      meetingTopicInput.value = "";
+      meetingTopicInput.disabled = false;
+      pendingMeetingConvene = null;
+      void loadMeetingState(meetingGeneration);
+    } catch {
+      meetingConveneStatus.textContent = "結果を確認できません。再試行は同じ依頼IDで送信します。";
+    } finally {
+      meetingConveneSubmit.disabled = false;
+      meetingConveneSubmit.textContent = pendingMeetingConvene ? "同じ依頼IDで再試行" : "会議を招集";
+    }
+  }
+
   function restoreSelection() {
     const params = new URLSearchParams(window.location.search);
     const requestedView = params.get("view");
@@ -777,6 +841,7 @@
   });
   meetingTab?.addEventListener("click", () => setMeetingView(true, true));
   meetingReturn?.addEventListener("click", () => setMeetingView(false, true));
+  meetingConveneForm?.addEventListener("submit", submitMeetingConvene);
   window.addEventListener("popstate", () => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("view") === "meeting") setMeetingView(true, false);

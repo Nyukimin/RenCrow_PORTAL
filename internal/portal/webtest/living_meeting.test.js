@@ -21,6 +21,14 @@ const loadMeetingState = livingSource.slice(
   livingSource.indexOf("  async function loadMeetingState("),
   livingSource.indexOf("\n  function restoreSelection(", livingSource.indexOf("  async function loadMeetingState(")),
 );
+const newMeetingRequestID = livingSource.slice(
+  livingSource.indexOf("  function newMeetingRequestID("),
+  livingSource.indexOf("\n  async function submitMeetingConvene(", livingSource.indexOf("  function newMeetingRequestID(")),
+);
+const submitMeetingConvene = livingSource.slice(
+  livingSource.indexOf("  async function submitMeetingConvene("),
+  livingSource.indexOf("\n  function restoreSelection(", livingSource.indexOf("  async function submitMeetingConvene(")),
+);
 
 function navigationContext(initialSearch) {
   const classes = {scene: { hidden: false }, meeting: { hidden: true }};
@@ -103,10 +111,47 @@ test("meeting polling reports failures and ignores results after navigation", as
   assert.match(context.meetingStatus.textContent, /取得できません/);
 });
 
+test("convene retries reuse one secure request ID and only send the topic", async () => {
+  const requestID = "2dd3b6a4-7f09-4d83-8f34-d0c316e6c550";
+  const requestBodies = [];
+  let attempt = 0;
+  const meetingTopicInput = { value: "  猫🐈  ", disabled: false };
+  const meetingConveneSubmit = { disabled: false, textContent: "会議を招集" };
+  const meetingConveneStatus = { textContent: "" };
+  const context = {
+    meetingTopicInput, meetingConveneSubmit, meetingConveneStatus, pendingMeetingConvene: null, meetingGeneration: 0,
+    window: {
+      crypto: { randomUUID: () => requestID },
+      fetch: async (_url, options) => {
+        requestBodies.push(JSON.parse(options.body));
+        attempt += 1;
+        if (attempt === 1) throw new Error("ambiguous network failure");
+        return { status: 202, json: async () => ({ ...JSON.parse(options.body), proposer: "れん" }) };
+      },
+    },
+    loadMeetingState() {},
+  };
+  vm.createContext(context);
+  vm.runInContext(`${newMeetingRequestID}\n${submitMeetingConvene}\nthis.submit = event => submitMeetingConvene(event);`, context);
+  await context.submit({ preventDefault() {} });
+  assert.equal(context.pendingMeetingConvene.request_id, requestID);
+  assert.equal(meetingTopicInput.disabled, true);
+  assert.match(meetingConveneStatus.textContent, /同じ依頼ID/);
+  await context.submit({ preventDefault() {} });
+  assert.deepEqual(requestBodies, [
+    { topic: "猫🐈", request_id: requestID },
+    { topic: "猫🐈", request_id: requestID },
+  ]);
+  assert.equal(context.pendingMeetingConvene, null);
+  assert.equal(meetingTopicInput.disabled, false);
+  assert.match(meetingConveneStatus.textContent, /れん/);
+});
+
 test("HOUSE and LIVING both expose the meeting entry and the meeting view reads actual state", () => {
   assert.match(livingHTML, /id="house-tab"[^>]*>HOUSE/);
   assert.match(livingHTML, /id="living-tab"[^>]*>LIVING/);
   assert.match(livingHTML, /id="meeting-tab"[^>]*>会議/);
+  assert.match(livingHTML, /id="meeting-convene-form"/);
   assert.match(livingSource, /fetch\("\/api\/living\/meeting"/);
   assert.match(livingSource, /credentials: "same-origin"/);
 });

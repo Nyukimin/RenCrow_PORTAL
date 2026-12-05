@@ -5,18 +5,38 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const livingMeetingBodyLimit = 64 << 10
+const livingMeetingRequestBodyLimit = 4096
+
+var livingMeetingRequestIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+type livingMeetingConveneRequest struct {
+	Topic     string `json:"topic"`
+	RequestID string `json:"request_id"`
+}
+
+type livingMeetingConveneResponse struct {
+	RequestID string `json:"request_id"`
+	Topic     string `json:"topic"`
+	Proposer  string `json:"proposer"`
+}
 
 type livingMeetingOccurrence struct {
-	OccurrenceID string `json:"occurrence_id"`
-	Status       string `json:"status"`
-	Facilitator  string `json:"facilitator_id"`
-	ScheduledAt  string `json:"scheduled_at"`
+	OccurrenceID string  `json:"occurrence_id"`
+	Status       string  `json:"status"`
+	Facilitator  string  `json:"facilitator_id"`
+	ScheduledAt  string  `json:"scheduled_at"`
+	Topic        *string `json:"topic,omitempty"`
+	Proposer     *string `json:"proposer,omitempty"`
 }
 
 type livingMeetingSlot struct {
@@ -40,8 +60,12 @@ type livingMeetingResponse struct {
 
 func (h *handler) serveLivingMeeting(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodPost {
+		h.serveLivingMeetingConvene(w, r)
+		return
+	}
 	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", http.MethodGet)
+		w.Header().Set("Allow", "GET, POST")
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
@@ -154,6 +178,12 @@ func projectLivingMeeting(body []byte) (livingMeetingResponse, error) {
 		if occurrence.OccurrenceID == "" || !allowedStatus[occurrence.Status] || !actors[occurrence.Facilitator] || !validMeetingTime(occurrence.ScheduledAt) {
 			return livingMeetingResponse{}, fmt.Errorf("invalid latest meeting occurrence")
 		}
+		if occurrence.Topic != nil && (strings.TrimSpace(*occurrence.Topic) != *occurrence.Topic || utf8.RuneCountInString(*occurrence.Topic) < 1 || utf8.RuneCountInString(*occurrence.Topic) > 300) {
+			return livingMeetingResponse{}, fmt.Errorf("invalid latest meeting topic")
+		}
+		if occurrence.Proposer != nil && *occurrence.Proposer != "れん" {
+			return livingMeetingResponse{}, fmt.Errorf("invalid latest meeting proposer")
+		}
 	}
 	seenParticipants := make(map[string]bool, len(actors))
 	for _, participant := range received.Participants {
@@ -184,6 +214,114 @@ func projectLivingMeeting(body []byte) (livingMeetingResponse, error) {
 	return received, nil
 }
 
+func (h *handler) serveLivingMeetingConvene(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unexpected query"})
+		return
+	}
+	if !sameOriginOrNonBrowser(r) || (r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin meeting request is not allowed"})
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "application/json required"})
+		return
+	}
+	requestBody, err := decodeLivingMeetingConveneRequest(w, r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid meeting request"})
+		return
+	}
+	if h.coreURL == nil {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	coreIP := net.ParseIP(h.coreURL.Hostname())
+	if coreIP == nil || !coreIP.IsLoopback() {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	body, err := json.Marshal(requestBody)
+	if err != nil {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	target := *h.coreURL
+	target.Path = "/viewer/living/meeting"
+	target.RawPath = ""
+	target.RawQuery = ""
+	target.ForceQuery = false
+	target.Fragment = ""
+	target.RawFragment = ""
+	target.User = nil
+	request, err := http.NewRequestWithContext(r.Context(), http.MethodPost, target.String(), bytes.NewReader(body))
+	if err != nil {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-RenCrow-Client", "RenCrow_PORTAL")
+	request.Header.Set(interactionProfileHeader, "portal-living")
+	response, err := h.livingHeartbeat.Do(request)
+	if err != nil {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusAccepted || response.ContentLength > livingMeetingRequestBodyLimit {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	responseBody, err := io.ReadAll(io.LimitReader(response.Body, livingMeetingRequestBodyLimit+1))
+	if err != nil || len(responseBody) > livingMeetingRequestBodyLimit {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	projected, err := projectLivingMeetingConveneResponse(responseBody, requestBody)
+	if err != nil {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writeJSON(w, http.StatusAccepted, projected)
+}
+
+func decodeLivingMeetingConveneRequest(w http.ResponseWriter, r *http.Request) (livingMeetingConveneRequest, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, livingMeetingRequestBodyLimit)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var request livingMeetingConveneRequest
+	if err := decoder.Decode(&request); err != nil {
+		return livingMeetingConveneRequest{}, err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return livingMeetingConveneRequest{}, fmt.Errorf("trailing meeting request data")
+	}
+	request.Topic = strings.TrimSpace(request.Topic)
+	if utf8.RuneCountInString(request.Topic) < 1 || utf8.RuneCountInString(request.Topic) > 300 || !livingMeetingRequestIDPattern.MatchString(request.RequestID) {
+		return livingMeetingConveneRequest{}, fmt.Errorf("invalid meeting topic or request id")
+	}
+	return request, nil
+}
+
+func projectLivingMeetingConveneResponse(body []byte, requested livingMeetingConveneRequest) (livingMeetingConveneResponse, error) {
+	var response livingMeetingConveneResponse
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&response); err != nil {
+		return livingMeetingConveneResponse{}, err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return livingMeetingConveneResponse{}, fmt.Errorf("trailing meeting convene response data")
+	}
+	if response.RequestID != requested.RequestID || response.Topic != requested.Topic || response.Proposer != "れん" {
+		return livingMeetingConveneResponse{}, fmt.Errorf("meeting convene response does not match request")
+	}
+	return response, nil
+}
+
 func validMeetingTime(value string) bool {
 	_, err := time.Parse(time.RFC3339, value)
 	return err == nil
@@ -196,4 +334,8 @@ func validMeetingSlotID(value string) bool {
 
 func writeLivingMeetingUnavailable(w http.ResponseWriter) {
 	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "living meeting unavailable"})
+}
+
+func writeLivingMeetingConveneUnavailable(w http.ResponseWriter) {
+	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "meeting convene unavailable"})
 }
