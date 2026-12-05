@@ -150,7 +150,7 @@ test("convene retries reuse one secure request ID and only send the topic", asyn
 test("definitive CORE 400 and 409 responses unlock the topic and clear the request ID", async () => {
   for (const [status, message] of [
     [400, /お題を確認/],
-    [409, /進行状況を確認/],
+    [409, /依頼IDとお題/],
   ]) {
     const meetingTopicInput = { value: "会議のお題", disabled: false };
     const meetingConveneSubmit = { disabled: false, textContent: "会議を招集" };

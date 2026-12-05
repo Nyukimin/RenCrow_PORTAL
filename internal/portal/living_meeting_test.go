@@ -266,7 +266,7 @@ func TestLivingMeetingConveneRelayMapsDefinitiveErrorsSafely(t *testing.T) {
 		wantBody   string
 	}{
 		{name: "invalid request", coreStatus: http.StatusBadRequest, wantBody: `{"error":"invalid meeting topic"}`},
-		{name: "conflict", coreStatus: http.StatusConflict, wantBody: `{"error":"meeting already active"}`},
+		{name: "conflict", coreStatus: http.StatusConflict, wantBody: `{"error":"request id conflict"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

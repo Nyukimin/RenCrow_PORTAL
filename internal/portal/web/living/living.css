@@ -121,8 +121,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid #dfc58f; outline-offs
   width: min(1100px, 100%);
   min-height: 0;
   flex: 1;
-  align-self: center;
+  align-self: stretch;
   overflow: auto;
+  margin-inline: auto;
   padding: clamp(18px, 4vw, 42px);
 }
 .meeting-view__header { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 18px; }

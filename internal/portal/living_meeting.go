@@ -275,7 +275,7 @@ func (h *handler) serveLivingMeetingConvene(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if response.StatusCode == http.StatusConflict {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "meeting already active"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "request id conflict"})
 		return
 	}
 	if response.StatusCode != http.StatusAccepted || response.ContentLength > livingMeetingRequestBodyLimit {

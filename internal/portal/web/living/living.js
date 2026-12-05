@@ -809,7 +809,7 @@
         meetingTopicInput.disabled = false;
         meetingConveneStatus.textContent = response.status === 400
           ? "お題を確認してください。1〜300文字で入力してください。"
-          : "会議を開始できませんでした。進行状況を確認してから再度お試しください。";
+          : "依頼IDとお題が一致しません。内容を確認して再送してください。";
         return;
       }
       if (response.status !== 202) throw new Error("meeting convene unavailable");
