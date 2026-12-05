@@ -43,6 +43,30 @@ func TestProjectLivingMeetingValidatesCanonicalPublicProjection(t *testing.T) {
 	}
 }
 
+func TestProjectLivingMeetingAcceptsConfiguredFacilitatorAndRejectsUnknown(t *testing.T) {
+	for _, testCase := range []struct {
+		name        string
+		facilitator string
+		wantValid   bool
+	}{
+		{name: "configured participant", facilitator: "shiro", wantValid: true},
+		{name: "unknown actor", facilitator: "external", wantValid: false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			projection := validLivingMeetingProjection()
+			projection.LatestOccurrence.Facilitator = testCase.facilitator
+			body, err := json.Marshal(projection)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = projectLivingMeeting(body)
+			if (err == nil) != testCase.wantValid {
+				t.Fatalf("projectLivingMeeting error=%v, wantValid=%t", err, testCase.wantValid)
+			}
+		})
+	}
+}
+
 func TestProjectLivingMeetingRejectsMalformedOrPrivateProjection(t *testing.T) {
 	valid, err := json.Marshal(validLivingMeetingProjection())
 	if err != nil {

@@ -151,7 +151,7 @@ func projectLivingMeeting(body []byte) (livingMeetingResponse, error) {
 	}
 	if received.LatestOccurrence != nil {
 		occurrence := received.LatestOccurrence
-		if occurrence.OccurrenceID == "" || !allowedStatus[occurrence.Status] || occurrence.Facilitator != "mio" || !validMeetingTime(occurrence.ScheduledAt) {
+		if occurrence.OccurrenceID == "" || !allowedStatus[occurrence.Status] || !actors[occurrence.Facilitator] || !validMeetingTime(occurrence.ScheduledAt) {
 			return livingMeetingResponse{}, fmt.Errorf("invalid latest meeting occurrence")
 		}
 	}
