@@ -10,6 +10,13 @@
   const frame = document.getElementById("scene-frame");
   const houseTab = document.getElementById("house-tab");
   const livingTab = document.getElementById("living-tab");
+  const meetingTab = document.getElementById("meeting-tab");
+  const meetingView = document.getElementById("meeting-view");
+  const meetingStatus = document.getElementById("meeting-status");
+  const meetingDetails = document.getElementById("meeting-details");
+  const meetingSummary = document.getElementById("meeting-summary");
+  const meetingSlots = document.getElementById("meeting-slots");
+  const meetingReturn = document.getElementById("meeting-return");
   const boardTab = document.getElementById("board-tab");
   const viewMotionToggle = document.getElementById("view-motion-toggle");
   const viewMotionState = document.getElementById("view-motion-state");
@@ -81,6 +88,15 @@
     dining_tea_chat: "ダイニングでお茶・会話中",
   };
   const worldHomeFetchTimeoutMs = 5000;
+  const meetingStatusLabels = {
+    scheduled: "開催予定", gathering: "集合中", reporting: "報告中", answering: "相談への回答中",
+    finishing: "終了処理中", completed: "完了", partial: "一部未完了", missed: "未開催",
+  };
+  const meetingAttendanceLabels = { present: "参加", absent: "欠席", unknown: "未確認" };
+  const meetingParticipants = new Map([
+    ["mio", "Mio"], ["shiro", "Shiro"], ["kuro", "Kuro"], ["midori", "Midori"],
+    ["aka", "Aka"], ["ao", "Ao"], ["kin", "Kin"], ["gin", "Gin"],
+  ]);
 
   let activeView = "lcp";
   let selectedResidentId = null;
@@ -102,6 +118,10 @@
   let viewMotionEnabled = true;
   let gameActivationSequence = 0;
   let activeGameChoices = [];
+  let meetingPollTimer = null;
+  let meetingController = null;
+  let meetingGeneration = 0;
+  let meetingInFlight = false;
 
   function formatJST(date) {
     const formattedDate = new Intl.DateTimeFormat("ja-JP", {
@@ -622,15 +642,150 @@
     updateBoardLink();
   }
 
-  function restoreSelection() {
+  function setMeetingView(enabled, pushHistory = false, requestedReturnView = null) {
     const params = new URLSearchParams(window.location.search);
-    setView(validViews.has(params.get("view")) ? params.get("view") : "lcp", false);
-    const residentID = params.get("person");
-    if (residentID && heartbeatActors.has(residentID)) selectResident(residentID);
+    const sceneSection = document.querySelector(".scene-section");
+    const isMeeting = enabled;
+    const returnView = requestedReturnView || (params.get("from") === "workplace" ? "workplace" : "lcp");
+    if (!isMeeting) setView(returnView, false);
+    if (isMeeting && !["lcp", "workplace"].includes(params.get("from"))) {
+      params.set("from", activeView);
+    }
+    if (isMeeting) params.set("view", "meeting");
+    else {
+      params.set("view", returnView);
+      params.delete("from");
+    }
+    const url = new URL(window.location.href);
+    url.search = params.toString();
+    (pushHistory ? history.pushState : history.replaceState).call(history, history.state, "", url);
+    if (sceneSection) sceneSection.hidden = isMeeting;
+    if (meetingView) meetingView.hidden = !isMeeting;
+    meetingTab?.setAttribute("aria-pressed", String(isMeeting));
+    houseTab?.setAttribute("aria-pressed", String(!isMeeting && activeView === "lcp"));
+    livingTab?.setAttribute("aria-pressed", String(!isMeeting && activeView === "workplace"));
+    if (isMeeting) startMeetingPolling();
+    else stopMeetingPolling();
   }
 
-  houseTab?.addEventListener("click", () => setView("lcp"));
-  livingTab?.addEventListener("click", () => setView("workplace"));
+  function renderMeetingState(meeting) {
+    const validStatuses = new Set(Object.keys(meetingStatusLabels));
+    const validAttendance = new Set(Object.keys(meetingAttendanceLabels));
+    if (!meeting || !Object.hasOwn(meeting, "latest_occurrence") || !Array.isArray(meeting.participants) || meeting.participants.length !== 8) throw new Error("invalid meeting projection");
+    const occurrence = meeting.latest_occurrence;
+    if (occurrence !== null && (typeof occurrence.occurrence_id !== "string" || !occurrence.occurrence_id ||
+        !validStatuses.has(occurrence.status) || !meetingParticipants.has(occurrence.facilitator_id) ||
+        !Number.isFinite(Date.parse(occurrence.scheduled_at)))) throw new Error("invalid meeting occurrence projection");
+    const seenParticipants = new Set();
+    const rows = meeting.participants.flatMap((participant) => {
+      if (!participant || !meetingParticipants.has(participant.participant_id) || seenParticipants.has(participant.participant_id) ||
+          !Array.isArray(participant.slots) || participant.slots.length !== 3) {
+        throw new Error("invalid meeting participant projection");
+      }
+      seenParticipants.add(participant.participant_id);
+      return participant.slots.map((slot) => {
+        if (!slot || typeof slot.slot_id !== "string" || !Number.isFinite(Date.parse(slot.scheduled_at)) || !validAttendance.has(slot.attendance_status) ||
+            (slot.meeting_status != null && !validStatuses.has(slot.meeting_status))) throw new Error("invalid meeting slot projection");
+        return { ...slot, participant_id: participant.participant_id, scheduled: new Intl.DateTimeFormat("ja-JP", {
+          timeZone: "Asia/Tokyo", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+        }).format(new Date(slot.scheduled_at)) };
+      });
+    });
+    const occurrencePhase = occurrence && ["gathering", "reporting", "answering", "finishing"].includes(occurrence.status)
+      ? "進行中"
+      : (occurrence?.status === "scheduled" ? "開催前" : "終了済み");
+    meetingSummary.textContent = occurrence
+      ? `${occurrencePhase}の会議: ${meetingStatusLabels[occurrence.status]}　進行役: ${meetingParticipants.get(occurrence.facilitator_id)}`
+      : "会議はまだ開催されていません。次回の予定と確認済みの参加状況を表示します。";
+    meetingSlots.replaceChildren(...rows.map((slot) => {
+      const row = document.createElement("article");
+      row.className = "meeting-view__slot";
+      const heading = document.createElement("strong");
+      heading.textContent = `${meetingParticipants.get(slot.participant_id)} · ${slot.scheduled}`;
+      const detail = document.createElement("span");
+      const slotStatus = slot.meeting_status ? `　${meetingStatusLabels[slot.meeting_status]}` : "";
+      detail.textContent = `${slot.slot_id}　${meetingAttendanceLabels[slot.attendance_status]}${slotStatus}`;
+      row.append(heading, detail);
+      return row;
+    }));
+    meetingStatus.textContent = "最新の保存済み会議状況";
+    meetingDetails.hidden = false;
+  }
+
+  function startMeetingPolling() {
+    stopMeetingPolling();
+    const generation = meetingGeneration;
+    void loadMeetingState(generation);
+    meetingPollTimer = window.setInterval(() => { void loadMeetingState(generation); }, 5000);
+  }
+
+  function stopMeetingPolling() {
+    meetingGeneration += 1;
+    if (meetingPollTimer !== null) window.clearInterval(meetingPollTimer);
+    meetingPollTimer = null;
+    meetingController?.abort();
+    meetingController = null;
+    meetingInFlight = false;
+  }
+
+  async function loadMeetingState(generation) {
+    if (!meetingStatus || !meetingDetails || generation !== meetingGeneration || meetingInFlight) return;
+    meetingInFlight = true;
+    meetingDetails.hidden = true;
+    meetingStatus.textContent = "会議状況を取得しています…";
+    const controller = new AbortController();
+    meetingController = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await window.fetch("/api/living/meeting", {
+        method: "GET", credentials: "same-origin", cache: "no-store", signal: controller.signal,
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) throw new Error("meeting state unavailable");
+      const meeting = await response.json();
+      if (generation === meetingGeneration) renderMeetingState(meeting);
+    } catch {
+      if (generation === meetingGeneration) meetingStatus.textContent = "会議状況を取得できません。時間をおいて再度お試しください。";
+    } finally {
+      window.clearTimeout(timeout);
+      if (generation === meetingGeneration) {
+        meetingController = null;
+        meetingInFlight = false;
+      }
+    }
+  }
+
+  function restoreSelection() {
+    const params = new URLSearchParams(window.location.search);
+    const requestedView = params.get("view");
+    const originatingView = params.get("from");
+    setView(requestedView === "meeting" && validViews.has(originatingView)
+      ? originatingView
+      : (validViews.has(requestedView) ? requestedView : "lcp"), false);
+    const residentID = params.get("person");
+    if (residentID && heartbeatActors.has(residentID)) selectResident(residentID);
+    if (requestedView === "meeting") setMeetingView(true, false);
+  }
+
+  houseTab?.addEventListener("click", () => {
+    if (meetingView && !meetingView.hidden) setMeetingView(false, true, "lcp");
+    else setView("lcp");
+  });
+  livingTab?.addEventListener("click", () => {
+    if (meetingView && !meetingView.hidden) setMeetingView(false, true, "workplace");
+    else setView("workplace");
+  });
+  meetingTab?.addEventListener("click", () => setMeetingView(true, true));
+  meetingReturn?.addEventListener("click", () => setMeetingView(false, true));
+  window.addEventListener("popstate", () => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("view") === "meeting") setMeetingView(true, false);
+    else {
+      setMeetingView(false, false);
+      const view = params.get("view");
+      if (validViews.has(view)) setView(view, false);
+    }
+  });
   document.addEventListener("visibilitychange", syncLivingHeartbeat);
   viewMotionToggle?.addEventListener("click", () => setViewMotion(!viewMotionEnabled, true));
   livingJump?.addEventListener("click", () => setView(activeView === "lcp" ? "workplace" : "lcp"));

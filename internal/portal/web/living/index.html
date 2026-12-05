@@ -26,6 +26,7 @@
       <nav class="view-switch" aria-label="表示するビュー">
         <button id="house-tab" class="view-tab" type="button" aria-pressed="true" data-view="lcp">HOUSE</button>
         <button id="living-tab" class="view-tab" type="button" aria-pressed="false" data-view="workplace">LIVING</button>
+        <button id="meeting-tab" class="view-tab" type="button" aria-pressed="false">会議</button>
         {{if .BoardURL}}<a class="view-tab board-tab" id="board-tab" href="{{.BoardURL}}">BOARD</a>
         {{else}}<span class="view-tab board-tab is-disabled" id="board-tab" role="link" aria-disabled="true" title="BOARDの接続先が未設定です">BOARD</span>{{end}}
         {{if .BoardURL}}<a class="view-tab board-tab" id="board-tasks-tab" href="{{.BoardURL}}?view=tasks">Tasks</a>
@@ -62,6 +63,17 @@
           <button type="button" data-game-actor="kin">ゲーム中のKinを開く</button>
           <button type="button" data-game-actor="gin">ゲーム中のGinを開く</button>
         </div>
+      </section>
+      <section id="meeting-view" class="meeting-view" aria-labelledby="meeting-title" hidden>
+        <header class="meeting-view__header">
+          <div><p class="meeting-view__eyebrow">LIVING / HOUSE</p><h1 id="meeting-title">定時会議</h1></div>
+          <button id="meeting-return" class="view-tab" type="button">部屋へ戻る</button>
+        </header>
+        <p id="meeting-status" class="meeting-view__status" role="status" aria-live="polite">会議状況を取得しています…</p>
+        <section id="meeting-details" class="meeting-view__details" aria-live="polite" hidden>
+          <p id="meeting-summary"></p>
+          <div id="meeting-slots" class="meeting-view__slots"></div>
+        </section>
       </section>
     </main>
     <dialog id="living-active-game-dialog" aria-labelledby="living-active-game-title">

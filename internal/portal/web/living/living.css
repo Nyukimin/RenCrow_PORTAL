@@ -117,6 +117,22 @@ button:focus-visible, a:focus-visible { outline: 2px solid #dfc58f; outline-offs
 .view-tab[aria-pressed="true"] { border-color: var(--gold-bright); background: var(--accent-fill); color: var(--ink); box-shadow: inset 0 1px 3px rgba(255, 224, 177, .24); }
 .board-tab { cursor: pointer; }
 .board-tab.is-disabled { cursor: not-allowed; opacity: .55; }
+.meeting-view {
+  width: min(1100px, 100%);
+  min-height: 0;
+  flex: 1;
+  align-self: center;
+  overflow: auto;
+  padding: clamp(18px, 4vw, 42px);
+}
+.meeting-view__header { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 18px; }
+.meeting-view__eyebrow { margin: 0 0 6px; color: var(--gold-bright); font-size: 11px; letter-spacing: .14em; }
+.meeting-view h1 { margin: 0; font-family: Georgia, "Yu Mincho", serif; font-size: clamp(24px, 4vw, 38px); }
+.meeting-view__status { color: var(--muted); }
+.meeting-view__details > p { color: var(--gold-bright); font-weight: 700; }
+.meeting-view__slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.meeting-view__slot { display: grid; gap: 7px; padding: 13px; border: 1px solid var(--line); border-radius: 9px; background: rgba(15, 19, 34, .56); }
+.meeting-view__slot span { color: var(--muted); font-size: 13px; }
 .portal-clock {
   display: flex;
   min-width: 0;

@@ -249,6 +249,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/api/"):
 		if r.URL.Path == "/api/living/heartbeat" {
 			h.serveLivingHeartbeat(w, r)
+		} else if r.URL.Path == "/api/living/meeting" {
+			h.serveLivingMeeting(w, r)
 		} else if r.URL.Path == "/api/other" || strings.HasPrefix(r.URL.Path, "/api/other/") {
 			h.serveOtherAPI(w, r)
 		} else if r.URL.Path == "/api/living" || strings.HasPrefix(r.URL.Path, "/api/living/") {
