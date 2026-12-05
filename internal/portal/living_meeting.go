@@ -270,6 +270,14 @@ func (h *handler) serveLivingMeetingConvene(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusBadRequest {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid meeting topic"})
+		return
+	}
+	if response.StatusCode == http.StatusConflict {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "meeting already active"})
+		return
+	}
 	if response.StatusCode != http.StatusAccepted || response.ContentLength > livingMeetingRequestBodyLimit {
 		writeLivingMeetingConveneUnavailable(w)
 		return

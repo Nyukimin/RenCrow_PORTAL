@@ -258,3 +258,36 @@ func TestLivingMeetingConveneRelayEnforcesSameOriginAndUsesStableRequestID(t *te
 		t.Fatalf("browser credentials reached CORE: authorization=%q cookie=%q", gotAuthorization, gotCookie)
 	}
 }
+
+func TestLivingMeetingConveneRelayMapsDefinitiveErrorsSafely(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		coreStatus int
+		wantBody   string
+	}{
+		{name: "invalid request", coreStatus: http.StatusBadRequest, wantBody: `{"error":"invalid meeting topic"}`},
+		{name: "conflict", coreStatus: http.StatusConflict, wantBody: `{"error":"meeting already active"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.coreStatus)
+				_, _ = w.Write([]byte(`{"private":"CORE detail"}`))
+			}))
+			defer core.Close()
+			cfg := DefaultConfig()
+			cfg.CoreURL = core.URL
+			handler, err := NewHandler(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := httptest.NewRequest(http.MethodPost, "http://portal.example/api/living/meeting", strings.NewReader(`{"topic":"topic","request_id":"2dd3b6a4-7f09-4d83-8f34-d0c316e6c550"}`))
+			request.Header.Set("Origin", "http://portal.example")
+			request.Header.Set("Content-Type", "application/json")
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != tc.coreStatus || strings.TrimSpace(recorder.Body.String()) != tc.wantBody || strings.Contains(recorder.Body.String(), "CORE detail") {
+				t.Fatalf("status=%d body=%s, want status=%d body=%s without upstream detail", recorder.Code, recorder.Body.String(), tc.coreStatus, tc.wantBody)
+			}
+		})
+	}
+}

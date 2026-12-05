@@ -119,7 +119,7 @@ test("convene retries reuse one secure request ID and only send the topic", asyn
   const meetingConveneSubmit = { disabled: false, textContent: "会議を招集" };
   const meetingConveneStatus = { textContent: "" };
   const context = {
-    meetingTopicInput, meetingConveneSubmit, meetingConveneStatus, pendingMeetingConvene: null, meetingGeneration: 0,
+    meetingTopicInput, meetingConveneSubmit, meetingConveneStatus, pendingMeetingConvene: null, meetingGeneration: 0, meetingConveneInFlight: false,
     window: {
       crypto: { randomUUID: () => requestID },
       fetch: async (_url, options) => {
@@ -147,11 +147,63 @@ test("convene retries reuse one secure request ID and only send the topic", asyn
   assert.match(meetingConveneStatus.textContent, /れん/);
 });
 
+test("definitive CORE 400 and 409 responses unlock the topic and clear the request ID", async () => {
+  for (const [status, message] of [
+    [400, /お題を確認/],
+    [409, /進行状況を確認/],
+  ]) {
+    const meetingTopicInput = { value: "会議のお題", disabled: false };
+    const meetingConveneSubmit = { disabled: false, textContent: "会議を招集" };
+    const meetingConveneStatus = { textContent: "" };
+    const context = {
+      meetingTopicInput, meetingConveneSubmit, meetingConveneStatus, pendingMeetingConvene: null, meetingGeneration: 0, meetingConveneInFlight: false,
+      window: { crypto: { randomUUID: () => "2dd3b6a4-7f09-4d83-8f34-d0c316e6c550" }, fetch: async () => ({ status }) },
+      loadMeetingState() {},
+    };
+    vm.createContext(context);
+    vm.runInContext(`${newMeetingRequestID}\n${submitMeetingConvene}\nthis.submit = event => submitMeetingConvene(event);`, context);
+    await context.submit({ preventDefault() {} });
+    assert.equal(context.pendingMeetingConvene, null);
+    assert.equal(meetingTopicInput.disabled, false);
+    assert.match(meetingConveneStatus.textContent, message);
+  }
+});
+
+test("simultaneous form submits issue only one request", async () => {
+  let resolveRequest;
+  let calls = 0;
+  const meetingTopicInput = { value: "会議のお題", disabled: false };
+  const meetingConveneSubmit = { disabled: false, textContent: "会議を招集" };
+  const meetingConveneStatus = { textContent: "" };
+  const context = {
+    meetingTopicInput, meetingConveneSubmit, meetingConveneStatus, pendingMeetingConvene: null, meetingGeneration: 0, meetingConveneInFlight: false,
+    window: {
+      crypto: { randomUUID: () => "2dd3b6a4-7f09-4d83-8f34-d0c316e6c550" },
+      fetch: (_url, options) => {
+        calls += 1;
+        return new Promise(resolve => { resolveRequest = () => resolve({
+          status: 202,
+          json: async () => ({ ...JSON.parse(options.body), proposer: "れん" }),
+        }); });
+      },
+    },
+    loadMeetingState() {},
+  };
+  vm.createContext(context);
+  vm.runInContext(`${newMeetingRequestID}\n${submitMeetingConvene}\nthis.submit = event => submitMeetingConvene(event);`, context);
+  const first = context.submit({ preventDefault() {} });
+  await context.submit({ preventDefault() {} });
+  assert.equal(calls, 1);
+  resolveRequest();
+  await first;
+});
+
 test("HOUSE and LIVING both expose the meeting entry and the meeting view reads actual state", () => {
   assert.match(livingHTML, /id="house-tab"[^>]*>HOUSE/);
   assert.match(livingHTML, /id="living-tab"[^>]*>LIVING/);
   assert.match(livingHTML, /id="meeting-tab"[^>]*>会議/);
-  assert.match(livingHTML, /id="meeting-convene-form"/);
+  assert.match(livingHTML, /<label for="meeting-topic">お題<\/label>/);
+  assert.match(livingHTML, /<span>提案者: れん<\/span>/);
   assert.match(livingSource, /fetch\("\/api\/living\/meeting"/);
   assert.match(livingSource, /credentials: "same-origin"/);
 });

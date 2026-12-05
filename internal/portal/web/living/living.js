@@ -127,6 +127,7 @@
   let meetingGeneration = 0;
   let meetingInFlight = false;
   let pendingMeetingConvene = null;
+  let meetingConveneInFlight = false;
 
   function formatJST(date) {
     const formattedDate = new Intl.DateTimeFormat("ja-JP", {
@@ -701,7 +702,7 @@
     const occurrencePhase = occurrence && ["gathering", "reporting", "answering", "finishing"].includes(occurrence.status)
       ? "進行中"
       : (occurrence?.status === "scheduled" ? "開催前" : "終了済み");
-    const topicSummary = occurrence?.topic ? `　話題: ${occurrence.topic}` : "";
+    const topicSummary = occurrence?.topic ? `　お題: ${occurrence.topic}` : "";
     const proposerSummary = occurrence?.proposer ? `　提案者: ${occurrence.proposer}` : "";
     meetingSummary.textContent = occurrence
       ? `${occurrencePhase}の会議: ${meetingStatusLabels[occurrence.status]}　進行役: ${meetingParticipants.get(occurrence.facilitator_id)}${proposerSummary}${topicSummary}`
@@ -776,6 +777,7 @@
 
   async function submitMeetingConvene(event) {
     event.preventDefault();
+    if (meetingConveneInFlight) return;
     if (!meetingTopicInput || !meetingConveneSubmit || !meetingConveneStatus) return;
     if (!pendingMeetingConvene) {
       const topic = meetingTopicInput.value.trim();
@@ -794,6 +796,7 @@
     meetingTopicInput.value = pendingMeetingConvene.topic;
     meetingTopicInput.disabled = true;
     meetingConveneSubmit.disabled = true;
+    meetingConveneInFlight = true;
     meetingConveneStatus.textContent = "会議を招集しています…";
     try {
       const response = await window.fetch("/api/living/meeting", {
@@ -801,12 +804,20 @@
         headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify(pendingMeetingConvene),
       });
+      if (response.status === 400 || response.status === 409) {
+        pendingMeetingConvene = null;
+        meetingTopicInput.disabled = false;
+        meetingConveneStatus.textContent = response.status === 400
+          ? "お題を確認してください。1〜300文字で入力してください。"
+          : "会議を開始できませんでした。進行状況を確認してから再度お試しください。";
+        return;
+      }
       if (response.status !== 202) throw new Error("meeting convene unavailable");
       const result = await response.json();
       if (result.request_id !== pendingMeetingConvene.request_id || result.topic !== pendingMeetingConvene.topic || result.proposer !== "れん") {
         throw new Error("meeting convene response did not match request");
       }
-      meetingConveneStatus.textContent = `提案者: ${result.proposer}　会議を招集しました: ${result.topic}`;
+      meetingConveneStatus.textContent = `${result.proposer}が会議を招集しました。お題: ${result.topic}`;
       meetingTopicInput.value = "";
       meetingTopicInput.disabled = false;
       pendingMeetingConvene = null;
@@ -814,6 +825,7 @@
     } catch {
       meetingConveneStatus.textContent = "結果を確認できません。再試行は同じ依頼IDで送信します。";
     } finally {
+      meetingConveneInFlight = false;
       meetingConveneSubmit.disabled = false;
       meetingConveneSubmit.textContent = pendingMeetingConvene ? "同じ依頼IDで再試行" : "会議を招集";
     }
