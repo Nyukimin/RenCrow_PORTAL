@@ -1658,6 +1658,65 @@ func TestLivingHeartbeatProjectionAcceptsCanonicalTaskWorkWithoutPrivateContent(
 	}
 }
 
+func TestLivingCurrentActivityAcceptsOnlyApprovedRoutineJobLabels(t *testing.T) {
+	for _, label := range []string{"活動中", "ComfyUI保守", "ログ整理", "歌詞収集", "FxEmbedの取得確認"} {
+		if !validLivingCurrentActivity(livingCurrentActivity{Kind: "routine", Label: label, Phase: "active", Revision: 1}, "mio") {
+			t.Errorf("approved CORE routine activity label rejected: %q", label)
+		}
+	}
+	for _, activity := range []livingCurrentActivity{
+		{Kind: "routine", Label: "private-job-title", Phase: "active", Revision: 1},
+		{Kind: "routine", Label: "ComfyUI保守", Phase: "working", Revision: 1},
+		{Kind: "work", Label: "ComfyUI保守", Phase: "active", Revision: 1},
+	} {
+		if validLivingCurrentActivity(activity, "mio") {
+			t.Errorf("unapproved routine activity descriptor accepted: %+v", activity)
+		}
+	}
+}
+
+func TestLivingHeartbeatProjectionPreservesApprovedRoutineJobLabelsWithoutPrivateContent(t *testing.T) {
+	for _, label := range []string{"活動中", "ComfyUI保守", "ログ整理", "歌詞収集", "FxEmbedの取得確認"} {
+		t.Run(label, func(t *testing.T) {
+			var body struct {
+				ObservedAt string           `json:"observed_at"`
+				Agents     []map[string]any `json:"agents"`
+			}
+			if err := json.Unmarshal(livingHeartbeatSeatedRestFixture(), &body); err != nil {
+				t.Fatal(err)
+			}
+			body.Agents[0] = map[string]any{
+				"actor_id": "mio", "state": "running", "activity_kind": "routine",
+				"current_activity": map[string]any{"kind": "routine", "label": label, "phase": "active", "revision": 7},
+				"title":            "private-title-marker", "task_id": "private-task-marker", "prompt": "private-prompt-marker",
+			}
+			encodedBody, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			projected, err := projectLivingHeartbeat(encodedBody)
+			if err != nil {
+				t.Fatalf("approved routine activity rejected: %v", err)
+			}
+			if projected.Agents[0].CurrentActivityRaw == nil {
+				t.Fatalf("approved routine activity was omitted: %q", label)
+			}
+			public, err := json.Marshal(projected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(public), `"kind":"routine","label":"`+label+`","phase":"active","revision":7`) {
+				t.Errorf("approved routine activity was not preserved: %s", public)
+			}
+			for _, marker := range []string{"private-title-marker", "private-task-marker", "private-prompt-marker"} {
+				if strings.Contains(string(public), marker) {
+					t.Errorf("private content was relayed: %s", marker)
+				}
+			}
+		})
+	}
+}
+
 func TestLivingHeartbeatProjectionRejectsSeatedRestActivitiesForNonRoutineWork(t *testing.T) {
 	for _, activity := range []string{"sofa_reading", "sofa_chat", "dining_tea", "dining_tea_chat"} {
 		for _, kind := range []string{"board", "private", "game", "foreground", "task"} {

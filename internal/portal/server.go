@@ -636,7 +636,8 @@ func validLivingCurrentActivity(activity livingCurrentActivity, actorID string) 
 	case "evaluating":
 		return activity.Phase == "waiting" && activity.Label == "次の活動を選択中"
 	case "routine":
-		return activity.Phase == "active" && activity.Label == "活動中"
+		return activity.Phase == "active" && oneOfLivingCurrentActivityLabel(activity.Label,
+			"活動中", "ComfyUI保守", "ログ整理", "歌詞収集", "FxEmbedの取得確認")
 	default:
 		return false
 	}

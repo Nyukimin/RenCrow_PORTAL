@@ -10,7 +10,7 @@
     moving: Object.freeze(["移動中"]),
     game: Object.freeze(["NetHackをプレイ中", "Territory Commanderをプレイ中", "Survival Gardenをプレイ中", "ヘルツォーク・ツヴァイをプレイ中", "ゲーム中", "NetHackを準備中", "Territory Commanderを準備中", "Survival Gardenを準備中", "ヘルツォーク・ツヴァイを準備中", "ゲームを準備中"]),
     evaluating: Object.freeze(["次の活動を選択中"]),
-    routine: Object.freeze(["活動中"])
+    routine: Object.freeze(["活動中", "ComfyUI保守", "ログ整理", "歌詞収集", "FxEmbedの取得確認"])
   });
   var phasesByKind = Object.freeze({
     work: Object.freeze(["working"]), chat: Object.freeze(["talking"]), hobby: Object.freeze(["active"]),

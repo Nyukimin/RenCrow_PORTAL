@@ -574,6 +574,44 @@ test("canonical task work has a work label and does not reveal task identity or 
   assert.doesNotMatch(JSON.stringify(result), /private-title-marker|private-task-marker/);
 });
 
+test("routine heartbeat bubbles accept only CORE-approved job labels", () => {
+  const policy = extract(livingSource, "  const heartbeatActors = new Set(", "  let activeView =");
+  const mapper = extract(livingSource, "  function presentHeartbeatResponse(payload) {", "\n  async function pollLivingHeartbeat");
+  const activitySandbox = { window: {} };
+  vm.runInNewContext(currentActivitySource, activitySandbox);
+  const isValid = activitySandbox.window.RenCrowCurrentActivity.isValid;
+  const labels = ["活動中", "ComfyUI保守", "ログ整理", "歌詞収集", "FxEmbedの取得確認"];
+  for (const label of labels) {
+    const activity = { kind: "routine", label, phase: "active", revision: 7 };
+    assert.equal(isValid(activity, "mio"), true, `CORE routine descriptor ${label} must be accepted`);
+    const agents = ["mio", "shiro", "kuro", "midori", "aka", "ao", "kin", "gin"].map(actor_id => ({actor_id,state:"waiting"}));
+    agents[0] = {actor_id:"mio",state:"running",activity_kind:"routine",current_activity:activity,
+      title:"private-title-marker",task_id:"private-task-marker"};
+    const result = vm.runInNewContext(
+      `${policy}\n${mapper}\npresentHeartbeatResponse({observed_at:"2026-11-21T00:00:00Z",agents});`,
+      { agents, names: new Map(), window: activitySandbox.window },
+    );
+    assert.equal(result[0].label, label, "the approved activity label reaches the overhead bubble projection");
+    assert.equal(result[0].title, "", "routine job titles are never copied to the separate title field");
+    assert.deepEqual(JSON.parse(JSON.stringify(result[0].current_activity)), activity);
+    assert.doesNotMatch(JSON.stringify(result), /private-title-marker|private-task-marker/);
+  }
+  for (const invalid of [
+    { kind: "routine", label: "private-job-title", phase: "active", revision: 7 },
+    { kind: "routine", label: "ComfyUI保守", phase: "working", revision: 7 },
+    { kind: "routine", label: "ComfyUI保守", phase: "active", revision: 0 },
+    { kind: "routine", label: "ComfyUI保守", phase: "active", revision: 7, task_id: "private-task" },
+  ]) {
+    assert.equal(isValid(invalid, "mio"), false, "unapproved routine descriptor must be rejected");
+    const agents = ["mio", "shiro", "kuro", "midori", "aka", "ao", "kin", "gin"].map(actor_id => ({actor_id,state:"waiting"}));
+    agents[0] = {actor_id:"mio",state:"running",activity_kind:"routine",current_activity:invalid};
+    assert.throws(() => vm.runInNewContext(
+      `${policy}\n${mapper}\npresentHeartbeatResponse({observed_at:"2026-11-21T00:00:00Z",agents});`,
+      { agents, names: new Map(), window: activitySandbox.window },
+    ), /invalid living heartbeat current activity/);
+  }
+});
+
 test("WORLD fetch failure clears only activity freshness and a later successful snapshot restores it", async () => {
   const harness = worldHomePollHarness(async () => ({ ok: false, status: 503 }));
   await harness.sandbox.pollWorldHome(3);
