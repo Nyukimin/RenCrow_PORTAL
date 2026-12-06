@@ -174,7 +174,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 // Fingerprint the small assets that must update together on /living.
 func livingAssetVersion() (string, error) {
 	digest := sha256.New()
-	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "current-activity.js", "world-home.js", "hobby-motion.js", "scene.js", "living.js"} {
+	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "current-activity.js", "world-home.js", "hobby-motion.js", "meeting-guests.js", "scene.js", "living.js", "assets/avatar-kit.webp", "assets/avatar-muse.webp", "assets/avatar-goro.webp"} {
 		file, err := webFiles.ReadFile("web/living/" + name)
 		if err != nil {
 			return "", fmt.Errorf("リビングのアセット %s を読む: %w", name, err)
@@ -590,7 +590,7 @@ func validLivingCurrentActivity(activity livingCurrentActivity, actorID string) 
 	}
 	switch activity.Kind {
 	case "work":
-		return activity.Phase == "working" && oneOfLivingCurrentActivityLabel(activity.Label, "日記を書く", "レビュー中", "調査中", "分析中", "執筆中", "作業中")
+		return activity.Phase == "working" && oneOfLivingCurrentActivityLabel(activity.Label, "日記を書く", "レビュー中", "調査中", "分析中", "執筆中", "ハートビート処理中", "作業中")
 	case "chat":
 		if activity.Phase != "talking" {
 			return false

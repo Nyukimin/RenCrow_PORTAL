@@ -93,12 +93,12 @@
         accepted.visit_until = actor.visit_until;
       }
       var validSeat = isMeetingPlace(actor) || actor.seat_id === "desk-" + actor.id && actor.room_id === "living" ||
-        Object.hasOwn(readingSeats, actor.seat_id) && readingSeats[actor.seat_id].room === actor.room_id;
+        Object.hasOwn(restSeats, actor.seat_id) && restSeats[actor.seat_id].room === actor.room_id;
       if (validSeat && !actor.active_kind) {
         accepted.seat_id = actor.seat_id;
         if (["type", "notes", "review", "talk"].includes(actor.seat_action) ||
             (actor.seat_action === "read" && Object.hasOwn(readingSeats, actor.seat_id)) ||
-            (actor.id === "lumina" && actor.seat_action === "relax")) accepted.seat_action = actor.seat_action;
+            (actor.seat_action === "relax" && (actor.id === "lumina" || Object.hasOwn(restSeats, actor.seat_id)))) accepted.seat_action = actor.seat_action;
       }
       ["active_kind", "active_pose", "activity_started_at", "activity_due_at", "target_room_id", "mirror_pose_completions"].forEach(function (key) {
         if (actor[key] !== undefined) accepted[key] = actor[key];
@@ -180,12 +180,32 @@
     "dining-window-south": { room: "dining", position: [10.1, 0.21, -0.48] },
   };
 
+  // Floor anchors match the five seat surfaces in the verified HOUSE model.
+  var meetingSeats = {
+    "meeting-sofa-left": [1.43, 0.21, 0.09], "meeting-sofa-center": [3.05, 0.21, 0.09],
+    "meeting-sofa-right": [4.67, 0.21, 0.09], "meeting-chaise": [5.4, 0.21, 1.06],
+    "meeting-stool": [0.85, 0.21, 1.84]
+  };
+  var restSeats = { ...readingSeats,
+    "sofa-left": { room: "living", position: meetingSeats["meeting-sofa-left"] },
+    "sofa-chaise": { room: "living", position: meetingSeats["meeting-chaise"] },
+    "sofa-stool": { room: "living", position: meetingSeats["meeting-stool"] }
+  };
+  var meetingCoders = new Set(["aka", "ao", "kin", "gin"]);
+
   function isMeetingPlace(actor) {
-    return actor && RESIDENT_IDS.includes(actor.id) && actor.room_id === "living" && actor.seat_id === "meeting-" + actor.id && !actor.active_kind;
+    if (!actor || actor.room_id !== "living" || actor.active_kind) return false;
+    if (RESIDENT_IDS.includes(actor.id) && actor.seat_id === "meeting-" + actor.id) return true;
+    if (meetingCoders.has(actor.id)) return /^meeting-front-[1-4]$/.test(actor.seat_id);
+    return (RESIDENT_IDS.includes(actor.id) || actor.id === "lumina") && Object.hasOwn(meetingSeats, actor.seat_id);
   }
 
   function seatReaders(actors) {
-    var occupied = new Set(actors.map(actor => actor.seat_id));
+    var occupied = new Set(actors.map(actor => {
+      if (actor.seat_id === "meeting-sofa-center") return "sofa";
+      if (actor.seat_id === "meeting-sofa-right") return "sofa-guest";
+      return actor.seat_id;
+    }));
     var seats = Object.keys(readingSeats);
     return actors.map(function (actor, index) {
       var activity = actor.current_activity;
@@ -203,7 +223,7 @@
     });
   }
 
-  function residentDisplaySnapshot(snapshot, heartbeat, now) {
+  function residentDisplaySnapshot(snapshot, heartbeat, now, activeMeetingID) {
     var residents = new Map(snapshot?.actors.map(actor => [actor.id, actor]));
     var tasks = new Map(heartbeat.map(task => [task.actor_id, task]));
     var actors = RESIDENT_IDS.map(function (id) {
@@ -211,14 +231,27 @@
       var task = tasks.get(id);
       if (isMeetingPlace(actor)) return actor;
       var activity = task?.current_activity;
+      if (actor && activity?.kind === "rest" && (task.state === "running" || task.state === "waiting")) {
+        return { ...actor, current_activity: activity,
+          ...(actor.seat_id && Object.hasOwn(restSeats, actor.seat_id) && !actor.active_kind ? { seat_action: "relax" } : {}) };
+      }
       if (!actor || task?.state !== "running" || !activity ||
-          ["rest", "evaluating", "sleep"].includes(activity.kind) || activity.phase === "assigned") {
+          ["evaluating", "sleep"].includes(activity.kind) || activity.phase === "assigned") {
         return { id: id, ...beds[id], active_kind: "sleep" };
       }
       return { ...actor, current_activity: activity };
     });
     var visitor = residents.get("lumina");
-    if (visitor) actors.push(visitor);
+    if (visitor && Date.parse(visitor.visit_until) > Date.parse(snapshot.observed_at)) {
+      const occupied = new Set(actors.filter(isMeetingPlace).map(actor => actor.seat_id));
+      const free = Object.keys(meetingSeats).filter(id => !occupied.has(id));
+      if (activeMeetingID && free.length === 1 && !visitor.active_kind && !isMeetingPlace(visitor)) {
+        const id = free[0];
+        actors.push({ ...visitor, room_id: "living", position: meetingSeats[id].slice(), seat_id: id });
+      } else {
+        actors.push(visitor);
+      }
+    }
     return { scene_sha256: HOUSE_SHA256, state_seq: snapshot?.state_seq ?? 0,
       observed_at: snapshot?.observed_at ?? now, actors: seatReaders(actors) };
   }

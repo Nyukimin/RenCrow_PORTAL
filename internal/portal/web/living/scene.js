@@ -454,6 +454,11 @@
     var hobbyCatalogLoader = null;
     var hobbyCatalog = null;
     var seats = new Map();
+    var meetingGuestLayer = global.RenCrowMeetingGuests.create({
+      THREE: THREE, scene: scene, readSeats: function () { return seats; }, assetRoot: ASSET_ROOT,
+      assetVersion: options.assetVersion
+    });
+    var meetingTableCenter = new THREE.Vector3();
     var worktops = new Map();
     var demonstration = null;
     var demonstrationRequest = 0;
@@ -1047,6 +1052,19 @@
       register("dining-window-south", "Seat.011_v4", -Math.PI / 2);
       register("sofa", "Main seat cushion.001_v4", 0);
       register("sofa-guest", "Main seat cushion.002_v4", 0);
+      bounds("Round table top_v4").getCenter(meetingTableCenter);
+      for (const [id, mesh] of Object.entries({
+        "meeting-sofa-left": "Main seat cushion_v4", "meeting-sofa-center": "Main seat cushion.001_v4",
+        "meeting-sofa-right": "Main seat cushion.002_v4", "meeting-chaise": "Chaise seat_v4",
+        "meeting-stool": "ART_Living_knitted_pouf_0"
+      })) {
+        register(id, mesh, 0);
+        const seat = seats.get(id);
+        seat.heading = Math.atan2(meetingTableCenter.x - seat.x, meetingTableCenter.z - seat.z);
+      }
+      seats.set("sofa-left", seats.get("meeting-sofa-left"));
+      seats.set("sofa-chaise", seats.get("meeting-chaise"));
+      seats.set("sofa-stool", seats.get("meeting-stool"));
       desks.forEach(function (desk, index) { register("desk-" + desk.residentId, office[index], Math.PI); });
       register("desk-lumina", office[3], Math.PI);
       worktops.set("dining", bounds("Wood tabletop.006_v4").max.y);
@@ -1279,7 +1297,7 @@
         ? heartbeatSeatAction(resident.id, actor, heartbeatSeatActivities.get(resident.id))
         : null;
       var action = actor.seat_action === "read" ? "read" : heartbeatAction || actor.seat_action || "sit";
-      var kind = actor.seat_id.split("-")[0];
+      var kind = actor.seat_id.startsWith("meeting-") ? "sofa" : actor.seat_id.split("-")[0];
       var time = currentTime() / 1000;
       var state = { position:actor.position, heading:seat.heading, stage:"activity", mix:1, time:time, seatY:seat.y, seatKind:kind };
       seatedActor(resident, resident.livingArt, state, action);
@@ -2031,8 +2049,9 @@
             if (!resident.lastTangent) resident.lastTangent = new THREE.Vector3();
             resident.lastTangent.fromArray(sample.tangent);
           }
-          var meetingPlace = actor.seat_id === "meeting-" + actor.id && !sample.moving;
-          var heading = meetingPlace ? new THREE.Vector3(3.25 - position.x, 0, 0.55 - position.z) : resident.lastTangent;
+          var meetingPlace = global.houseWorldHome.isMeetingPlace(actor) && !sample.moving;
+          var heading = meetingPlace ? new THREE.Vector3(meetingTableCenter.x - position.x, 0, meetingTableCenter.z - position.z) : resident.lastTangent;
+          if (meetingPlace) resident.lastTangent = heading;
           resident.direction = directionFor(heading || new THREE.Vector3(0, 0, 1), resident.direction);
           var floorState = residentFloorState(resident, position);
           var opacity = floorState.opacity;
@@ -2284,7 +2303,7 @@
         var state = resident === visitor ? { tangent:resident.lastTangent || new THREE.Vector3(0, 0, 1) } : pathState(resident);
         var actor = worldSample && worldSample.actor;
         var position = worldSample ? new THREE.Vector3().fromArray(worldSample.position) : state.position;
-        var tangent = worldSample && worldSample.moving ? new THREE.Vector3().fromArray(worldSample.tangent) : state.tangent;
+        var tangent = worldSample && worldSample.moving ? new THREE.Vector3().fromArray(worldSample.tangent) : worldSample && resident.lastTangent || state.tangent;
         var direction = directionFor(tangent, resident.direction);
         var center = new THREE.Vector3(0, resident.height * (0.5 - SPRITE_FOOT_INSET), 0);
         center.applyQuaternion(camera.quaternion).add(position);
@@ -2557,6 +2576,7 @@
       setWorldHomeMode: setWorldHomeMode,
       setWorldHomeSnapshot: setWorldHomeSnapshot,
       setWorldHomeSnapshotFresh: setWorldHomeSnapshotFresh,
+      setMeetingGuests: meetingGuestLayer.setMeetingGuests,
       worldHomeReady: worldHomeReady,
       snapshot: snapshot
     };

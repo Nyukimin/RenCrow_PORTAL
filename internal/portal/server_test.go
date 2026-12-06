@@ -241,9 +241,9 @@ func TestLivingPageUsesVersionedAssetsAndConfiguredBoard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "world-home.js", "hobby-motion.js", "scene.js", "living.js"} {
+	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "world-home.js", "hobby-motion.js", "meeting-guests.js", "scene.js", "living.js", "assets/avatar-kit.webp", "assets/avatar-muse.webp", "assets/avatar-goro.webp"} {
 		assetURL := "/assets/living/" + name + "?v=" + version
-		if !strings.Contains(page.Body.String(), `"`+assetURL+`"`) {
+		if !strings.HasSuffix(name, ".webp") && !strings.Contains(page.Body.String(), `"`+assetURL+`"`) {
 			t.Errorf("living page is missing %q", assetURL)
 		}
 		asset := httptest.NewRecorder()

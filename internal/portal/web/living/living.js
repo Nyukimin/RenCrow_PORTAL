@@ -111,6 +111,9 @@
   let worldHomeLatest = null;
   let worldHomeReceivedAt;
   let worldHomeFresh = false;
+  let formationOccurrence = "";
+  let nextFormationCheck = 0;
+  let formationRequest = null;
   let worldHomePollTimer = null;
   let worldHomeRequestVersion = 0;
   let heartbeatBubbles = [];
@@ -519,17 +522,50 @@
     }
   }
 
+  async function refreshFormation(version) {
+    if (formationRequest || performance.now() < nextFormationCheck) return;
+    const controller = new AbortController();
+    formationRequest = controller;
+    const timer = window.setTimeout(() => controller.abort(), worldHomeFetchTimeoutMs);
+    nextFormationCheck = performance.now() + 5000;
+    let occurrenceID = "";
+    try {
+      const response = await fetch("/api/living/meeting", {
+        credentials: "same-origin", cache: "no-store", signal: controller.signal
+      });
+      if (response.ok) {
+        const { latest_occurrence: occurrence } = await response.json();
+        if (["gathering", "reporting", "answering", "finishing"].includes(occurrence?.status) &&
+            typeof occurrence.occurrence_id === "string") occurrenceID = occurrence.occurrence_id;
+      }
+    } catch {
+      // A failed read cannot establish that a meeting is in progress.
+    } finally {
+      window.clearTimeout(timer);
+      if (formationRequest === controller) formationRequest = null;
+    }
+    if (worldHomeLive && version === worldHomeRequestVersion && occurrenceID !== formationOccurrence) {
+      formationOccurrence = occurrenceID;
+      renderWorldResidents();
+    }
+  }
+
   function renderWorldResidents() {
     if (!scene?.worldHomeReady?.()) return;
-    const accepted = worldHome.residentDisplaySnapshot(worldHomeLatest, heartbeatBubbles, new Date().toISOString());
+    const accepted = worldHome.residentDisplaySnapshot(worldHomeLatest, heartbeatBubbles, new Date().toISOString(), formationOccurrence);
     if (!scene.setWorldHomeSnapshot(accepted, worldHomeReceivedAt)) throw new Error("HOUSE resident display unavailable");
     if (!worldHomeFresh) scene.setWorldHomeSnapshotFresh(false);
+    callScene("setMeetingGuests", worldHomeFresh ? formationOccurrence : "", accepted.actors.map(actor => actor.seat_id).filter(Boolean));
     const awake = new Set(accepted.actors.filter(actor => actor.current_activity).map(actor => actor.id));
     const actors = new Map(accepted.actors.map((actor) => [actor.id, actor]));
     callScene("setHeartbeatBubbles", heartbeatBubbles.filter(bubble => awake.has(bubble.actor_id)).map(bubble => {
       const actor = actors.get(bubble.actor_id);
-      if (!worldHome.isMeetingPlace(actor)) return bubble;
-      return { actor_id: actor.id, actor_name: bubble.actor_name, label: "会議中" };
+      if (!formationOccurrence || !worldHome.isMeetingPlace(actor)) return bubble;
+      const seatLabel = "会議中";
+      if (bubble.current_activity?.kind === "work" && bubble.current_activity.label !== heartbeatActivityLabels.task) {
+        return { actor_id: actor.id, actor_name: bubble.actor_name, label: seatLabel, title: bubble.current_activity.label };
+      }
+      return { actor_id: actor.id, actor_name: bubble.actor_name, label: seatLabel };
     }));
     cards.forEach((card) => {
       const status = card.querySelector(".resident-status");
@@ -541,6 +577,7 @@
   function showWorldHomeSnapshot(snapshot) {
     const accepted = worldHome.validateSnapshot(snapshot);
     worldHomeLatest = accepted;
+    void refreshFormation(worldHomeRequestVersion);
     worldHomeReceivedAt = performance.now();
     worldHomeFresh = true;
     renderWorldResidents();
@@ -595,6 +632,7 @@
       console.warn("WORLD HOUSE snapshot unavailable", error);
       worldHomeFresh = false;
       callScene("setWorldHomeSnapshotFresh", false);
+      callScene("setMeetingGuests", "", []);
       setWorldHomeStatus(worldHomeLatest ? "接続不可 · 最終受信状態を保持" : "接続不可 · 自室で待機", true);
       if (!worldHomeLatest) {
         cards.forEach((card) => {
@@ -622,6 +660,11 @@
       setWorldHomeStatus("接続中…");
       void pollWorldHome(worldHomeRequestVersion);
     } else {
+      formationRequest?.abort();
+      formationRequest = null;
+      formationOccurrence = "";
+      nextFormationCheck = 0;
+      callScene("setMeetingGuests", "", []);
       worldHomeLatest = null;
       worldHomeFresh = false;
       worldHomeReceivedAt = undefined;

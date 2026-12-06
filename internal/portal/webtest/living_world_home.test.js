@@ -87,6 +87,8 @@ function registerMeasuredSeatFixture(positions) {
     min: { x: position[0] - 0.05, y: position[1] - 0.02, z: position[2] - 0.05 },
     max: { x: position[0] + 0.05, y: position[1], z: position[2] + 0.05 },
   });
+  positions = { "Main seat cushion_v4": [1.43,1.264,0.09], "Chaise seat_v4": [5.4,1.27,1.06],
+    "ART_Living_knitted_pouf_0": [0.85,0.809,1.84], "Round table top_v4": [3,0.75,1.75], ...positions };
   const nodes = new Map(Object.entries(positions).map(([name, position]) => [name, boundsFor(position)]));
   const officeSeats = [
     "Seat_v4", "Seat_v4__PORTAL_EXTRA_SEAT", "Seat.002_v4", "Seat.002_v4__PORTAL_EXTRA_SEAT",
@@ -104,6 +106,7 @@ function registerMeasuredSeatFixture(positions) {
     nodes,
     seats,
     worktops,
+    meetingTableCenter: new Vector3(),
     desks: ["mio", "shiro", "kuro", "midori", "aka", "ao", "kin", "gin"].map((residentId) => ({ residentId })),
     THREE: { Box3, Vector3 },
   });
@@ -882,4 +885,43 @@ test("Shiro walks through her doorway and down the stairs before taking the sofa
   assert.deepEqual(arrived.position, sofa.position);
   assert.equal(arrived.actor.seat_action, "read");
   assert.equal(arrived.moving, false);
+});
+
+test("meeting seating keeps the spare sofa point for an admitted Lumina", () => {
+  const seats = ["meeting-sofa-left", "meeting-sofa-center", "meeting-sofa-right", "meeting-chaise"];
+  const actors = ["mio", "shiro", "kuro", "midori"].map((id, index) => ({
+    id, room_id: "living", position: [index, 0.21, 0.09], seat_id: seats[index]
+  }));
+  const source = snapshot(actors);
+  const render = () => worldHome.validateSnapshot(
+    worldHome.residentDisplaySnapshot(source, [], observedAt, "occurrence")
+  ).actors;
+  assert.ok(!render().some(actor => actor.id === "lumina"));
+  const visitor = { id: "lumina", room_id: "dining", position: [10, 0.21, 3], visit_until: observedAt };
+  source.actors.push(visitor);
+  assert.ok(!render().some(actor => actor.id === "lumina"));
+  visitor.visit_until = new Date(Date.parse(observedAt) + 60000).toISOString();
+  assert.equal(render().find(actor => actor.id === "lumina").seat_id, "meeting-stool");
+  assert.ok(worldHome.isMeetingPlace({ id: "aka", room_id: "living", seat_id: "meeting-front-3" }));
+  assert.ok(!worldHome.isMeetingPlace({ id: "kuro", room_id: "living", seat_id: "meeting-front-3" }));
+});
+
+test("normal rest keeps the assigned WORLD chair for each of the eleven rest points", () => {
+  const seats = [
+    "sofa-left", "sofa", "sofa-guest", "sofa-chaise", "sofa-stool", "dining", "dining-guest",
+    "dining-aisle-north", "dining-aisle-south", "dining-window-north", "dining-window-south"
+  ];
+  const activity = { kind: "rest", label: "休憩中", phase: "resting", revision: 1 };
+  const heartbeat = [{ actor_id: "shiro", state: "waiting", current_activity: activity }];
+  for (const seat of seats) {
+    const actor = {
+      id: "shiro", room_id: seat.startsWith("dining") ? "dining" : "living",
+      position: [1, 0.21, 1], seat_id: seat
+    };
+    const display = worldHome.residentDisplaySnapshot(snapshot(actor), heartbeat, observedAt, "");
+    const resident = worldHome.validateSnapshot(display).actors.find(item => item.id === "shiro");
+    assert.equal(resident.seat_id, seat);
+    assert.equal(resident.seat_action, "relax");
+    assert.ok(!worldHome.isMeetingPlace(resident));
+  }
 });
