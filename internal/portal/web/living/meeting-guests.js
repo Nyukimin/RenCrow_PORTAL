@@ -6,9 +6,9 @@
     "dining-window-north", "dining-window-south"
   ]);
   var GUESTS = Object.freeze([
-    Object.freeze({ actorID: "dots-comm", asset: "avatar-kit.webp" }),
-    Object.freeze({ actorID: "muse-comm", asset: "avatar-muse.webp" }),
-    Object.freeze({ actorID: "grok-comm", asset: "avatar-goro.webp" })
+    Object.freeze({ actorID: "dots-comm", asset: "seated-kit.webp", hip: [.48, .22] }),
+    Object.freeze({ actorID: "muse-comm", asset: "seated-muse.webp", hip: [.51, .23] }),
+    Object.freeze({ actorID: "grok-comm", asset: "seated-goro.webp", hip: [.55, .225] })
   ]);
 
   function occurrenceRandom(occurrenceID) {
@@ -100,7 +100,7 @@
           depthWrite: false, toneMapped: false
         }));
         sprite.name = "meeting-guest-" + guest.actorID;
-        sprite.scale.set(0.92, 0.92, 1);
+        sprite.center.set(...guest.hip);
         sprite.renderOrder = 6;
         sprite.visible = false;
         sprites.set(guest.actorID, sprite);
@@ -129,14 +129,38 @@
         var seat = seatMap && typeof seatMap.get === "function" ? seatMap.get(assignment.seatID) : null;
         if (!guest || !seat) return;
         var sprite = spriteFor(guest);
-        sprite.position.set(seat.x, seat.y + 0.48, seat.z);
+        sprite.userData.seat = seat;
         sprite.visible = true;
         if (sprite.parent !== scene) scene.add(sprite);
       });
       return assignments.map(function (assignment) { return { actor_id: assignment.actorID, seat_id: assignment.seatID }; });
     }
 
-    return Object.freeze({ setMeetingGuests: setMeetingGuests });
+    function positionSprites(camera) {
+      sprites.forEach(function (sprite) {
+        if (!sprite.visible) return;
+        const image = sprite.material.map.image;
+        if (!image?.width || !image.height) return;
+        const seat = sprite.userData.seat;
+        const height = 1.22;
+        sprite.scale.set(height * image.width / image.height, height, 1);
+        // Preserve the projected hip contact while clearing the chair rim at the toes.
+        sprite.position.setFromMatrixColumn(camera.matrixWorld, 2)
+          .multiplyScalar(seat.radius + height * sprite.center.y);
+        sprite.position.x += seat.pulledX;
+        sprite.position.y += seat.y;
+        sprite.position.z += seat.z;
+      });
+    }
+
+    function snapshot() {
+      return assignments.map(({actorID, seatID}) => {
+        const sprite = sprites.get(actorID);
+        return { actor_id:actorID, seat_id:seatID, visible:Boolean(sprite?.visible && sprite.material.map.image?.width) };
+      });
+    }
+
+    return Object.freeze({ setMeetingGuests, positionSprites, snapshot, sprites: () => sprites.values() });
   }
 
   var api = Object.freeze({ assignSeats: assignSeats, create: create, guestActorIDs: GUESTS.map(function (guest) { return guest.actorID; }) });

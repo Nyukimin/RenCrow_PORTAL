@@ -91,6 +91,12 @@ function registerMeasuredSeatFixture(positions) {
     "Soft cushion.003_v4": [4.67,1.9,0], "Main seat cushion_v4": [1.43,1.264,0.09], "Chaise seat_v4": [5.4,1.27,1.06],
     "ART_Living_knitted_pouf_0": [0.85,0.809,1.84], "Round table top_v4": [3,0.75,1.75], ...positions };
   const nodes = new Map(Object.entries(positions).map(([name, position]) => [name, boundsFor(position)]));
+  const table = nodes.get("Wood tabletop.006_v4");
+  if (table) {
+    const x = positions["Wood tabletop.006_v4"][0];
+    table.min.x = x - 1.025;
+    table.max.x = x + 1.025;
+  }
   const officeSeats = [
     "Seat_v4", "Seat_v4__PORTAL_EXTRA_SEAT", "Seat.002_v4", "Seat.002_v4__PORTAL_EXTRA_SEAT",
     "Seat.003_v4", "Seat.003_v4__PORTAL_EXTRA_SEAT", "Seat.005_v4", "Seat.005_v4__PORTAL_EXTRA_SEAT",
@@ -691,16 +697,18 @@ test("registers the four additional chairs at their measured HOUSE bounds with e
   assert.equal(seats.get("dining-guest").heading, Math.PI / 2, "existing aisle-side dining seat keeps its heading");
 });
 
-test("rendering each new dining seat keeps the WORLD position and uses the measured seat heading", () => {
+test("each occupied dining chair pulls away from its table and carries its seated actor", () => {
   const measured = {
     ...pinnedSeatBounds(["Seat.006_v4", "Seat.008_v4", "Seat.009_v4", "Seat.011_v4", "Seat.010_v4", "Seat.007_v4"]),
     "Main seat cushion.001_v4": [0, 0.21, 1],
     "Main seat cushion.002_v4": [0, 0.21, 2],
     "Seat.003_v4": [13, 0.21, 0],
-    "Wood tabletop.006_v4": [11, 0.72, 1],
+    "Wood tabletop.006_v4": [9.05, 1, 1.05],
   };
   const seats = registerMeasuredSeatFixture(measured);
   const cases = [
+    ["dining-guest", [7.98, 0.21, 0.85], Math.PI / 2],
+    ["dining", [10.1, 0.21, 0.85], -Math.PI / 2],
     ["dining-aisle-north", [7.98, 0.21, 2.15], Math.PI / 2],
     ["dining-aisle-south", [7.98, 0.21, -0.48], Math.PI / 2],
     ["dining-window-north", [10.1, 0.21, 2.15], -Math.PI / 2],
@@ -709,7 +717,10 @@ test("rendering each new dining seat keeps the WORLD position and uses the measu
 
   for (const [seatID, position, heading] of cases) {
     const rendered = renderSeatFixture(seats, seatID, position);
-    assert.deepEqual(Array.from(rendered.state.position), position, `${seatID} keeps the WORLD anchor`);
+    const seat = seats.get(seatID);
+    assert.deepEqual(Array.from(rendered.state.position), [seat.pulledX, position[1], seat.z]);
+    assert.ok(heading > 0 ? seat.pulledX < seat.x : seat.pulledX > seat.x);
+    assert.ok(rendered.state.seatRadius > 0);
     assert.equal(rendered.state.seatKind, "dining", `${seatID} uses the dining seated pose`);
     assert.equal(rendered.state.heading, heading, `${seatID} faces away from its table edge`);
     assert.equal(rendered.state.seatY, seats.get(seatID).y, `${seatID} keeps the measured GLB cushion height`);

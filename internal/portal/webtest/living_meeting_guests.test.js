@@ -53,6 +53,8 @@ test("scene layer creates three avatar sprites and hides them when the occurrenc
   class Sprite {
     constructor(material) {
       this.material = material;
+      this.userData = {};
+      this.center = { set(x, y) { Object.assign(this, { x, y }); } };
       this.position = { set(x, y, z) { Object.assign(this, { x, y, z }); } };
       this.scale = { set(x, y, z) { Object.assign(this, { x, y, z }); } };
     }
@@ -69,9 +71,9 @@ test("scene layer creates three avatar sprites and hides them when the occurrenc
   layer.setMeetingGuests("occurrence-99", []);
   assert.equal(children.filter(sprite => sprite.visible).length, 3);
   assert.deepEqual(children.map(sprite => sprite.material.options.map.url).sort(), [
-    "/assets/living/assets/avatar-goro.webp?v=v1%26v%3D2",
-    "/assets/living/assets/avatar-kit.webp?v=v1%26v%3D2",
-    "/assets/living/assets/avatar-muse.webp?v=v1%26v%3D2",
+    "/assets/living/assets/seated-goro.webp?v=v1%26v%3D2",
+    "/assets/living/assets/seated-kit.webp?v=v1%26v%3D2",
+    "/assets/living/assets/seated-muse.webp?v=v1%26v%3D2",
   ]);
   assert.deepEqual(loadedURLs, children.map(sprite => sprite.material.options.map.url));
   layer.setMeetingGuests("", []);
