@@ -258,6 +258,31 @@ button:focus-visible, a:focus-visible { outline: 2px solid #dfc58f; outline-offs
   pointer-events: none;
 }
 .scene-load-status:empty { display: none; }
+.scene-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: .65em;
+  padding: .65em 1em;
+  border: 1px solid var(--line);
+  border-radius: 2em;
+  background: var(--deep);
+}
+.scene-loading__paw {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75em;
+  height: 1.75em;
+  border-radius: 50%;
+  background: #ffe2aa;
+  text-shadow: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scene-loading__paw { animation: scene-paw-step .95s ease-in-out infinite alternate; }
+}
+@keyframes scene-paw-step {
+  from { transform: rotate(-12deg); }
+  to { transform: translateY(-3px) rotate(8deg); }
+}
 
 @media (max-width: 640px) {
   .scene-heartbeat-bubble { max-width: 104px; padding: 3px 5px 4px; font-size: 9px; }
