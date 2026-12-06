@@ -142,6 +142,30 @@ function renderSeatFixture(seats, seatID, position, activity, options = {}) {
   return { state: renderedState, action: renderedAction, worldSeatAction: actor.seat_action };
 }
 
+test("every seated hip projects onto the stool center and the feet stay in front of the rim", () => {
+  require("../web/living/sd-motion.js");
+  const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, .05, 100);
+  camera.position.set(-4, 6, 10);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const radius = .52, surfaceY = .81;
+  const center = new THREE.Vector3(0, surfaceY, 0).project(camera);
+  for (const id of ["mio", "shiro", "kuro", "midori", "lumina", "aka", "ao", "kin", "gin"]) {
+    for (const view of ["sit-right", "sit-front-right", "sit-left", "sit-front-left"]) {
+      const contact = globalThis.houseSDMotion.stoolContact(id, view, false);
+      const mesh = new THREE.Object3D();
+      mesh.scale.set(.96, 1.35, 1);
+      mesh.rotation.y = -.4;
+      scene.placeOnStool(mesh, contact, surfaceY, radius, camera);
+      mesh.updateMatrixWorld();
+      const hip = mesh.localToWorld(new THREE.Vector3(contact[0] - .5, 1 - contact[1] - 2 / 320, 0)).project(camera);
+      assert.ok(Math.hypot(hip.x - center.x, hip.y - center.y) < 1e-10, id + " " + view);
+      const foot = mesh.localToWorld(new THREE.Vector3(contact[0] - .5, -2 / 320, 0)).project(camera);
+      assert.ok(foot.y < hip.y && foot.z < center.z);
+    }
+  }
+});
+
 test("defines the fourth attic facade with Gin's WORLD room id", () => {
   const attic = house.upperHallways.find((layout) => layout.floor === 2);
   assert.equal(attic.rooms.length, 4);

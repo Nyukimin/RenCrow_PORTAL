@@ -139,6 +139,21 @@
     return direction === "front-left" ? "sit-front-left" : "sit-front-right";
   }
 
+  // Normalized seat-contact points in the cropped sitting artwork, from its top left.
+  // Each row stores the side view and the three-quarter view. Left poses are mirrored.
+  const seatedHips = {
+    lumina: [[.41,.84],[.43,.83]], mio: [[.42,.82],[.42,.83]],
+    shiro: [[.42,.79],[.43,.80]], kuro: [[.43,.79],[.44,.80]],
+    midori: [[.42,.81],[.43,.82]], aka: [[.56,.94],[.52,.94]],
+    ao: [[.49,.94],[.48,.94]], kin: [[.44,.94],[.45,.94]], gin: [[.47,.94],[.46,.94]]
+  };
+
+  function stoolContact(id, view, relaxed) {
+    if (id === "mio" && relaxed) return [.46,.84];
+    const [x, y] = seatedHips[id][view.startsWith("sit-front") ? 1 : 0];
+    return [view.endsWith("-left") ? 1 - x : x, y];
+  }
+
   function measureLimb(context, width, height, center, reach) {
     const x = Math.max(0, Math.floor(center - reach));
     const columns = Math.min(width - x, reach * 2);
@@ -237,5 +252,5 @@
       stage:leave >= 1 ? "done" : "leave", distance:length + (1 - fraction) * length };
   }
 
-  global.houseSDMotion = Object.freeze({ directions, cardinal, footLine, facing, fallback, prepare, paintWalk, strideLength, step, seatedView, actions, paintActivity, clipFor, walkClip, sampleClip });
+  global.houseSDMotion = Object.freeze({ directions, cardinal, footLine, facing, fallback, prepare, paintWalk, strideLength, step, seatedView, stoolContact, actions, paintActivity, clipFor, walkClip, sampleClip });
 })(typeof window !== "undefined" ? window : globalThis);
