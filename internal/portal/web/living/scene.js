@@ -2031,7 +2031,9 @@
             if (!resident.lastTangent) resident.lastTangent = new THREE.Vector3();
             resident.lastTangent.fromArray(sample.tangent);
           }
-          resident.direction = directionFor(resident.lastTangent || new THREE.Vector3(0, 0, 1), resident.direction);
+          var meetingPlace = actor.seat_id === "meeting-" + actor.id && !sample.moving;
+          var heading = meetingPlace ? new THREE.Vector3(3.25 - position.x, 0, 0.55 - position.z) : resident.lastTangent;
+          resident.direction = directionFor(heading || new THREE.Vector3(0, 0, 1), resident.direction);
           var floorState = residentFloorState(resident, position);
           var opacity = floorState.opacity;
           resident.group.visible = floorState.visible && opacity > 0.001 && Boolean(resident.mesh);
@@ -2042,7 +2044,7 @@
             if (seated) clearWorldHobby(resident);
             if (!seated) clearLivingProps(resident);
             var hobbyAsset = null;
-            if (!seated && actor.active_kind !== "move" && actor.active_kind !== "sleep" &&
+            if (!seated && !meetingPlace && actor.active_kind !== "move" && actor.active_kind !== "sleep" &&
                 global.houseHobbyMotion && hobbyCatalog && Number.isFinite(sample.serverNow)) {
               hobbyAsset = global.houseHobbyMotion.selectAsset(hobbyCatalog, actor, sample.serverNow);
             }

@@ -821,6 +821,19 @@ test("resident display starts in eight distinct beds and reconciles each running
   assert.deepEqual(display(source,[],observedAt).actors, asleep);
 });
 
+test("a confirmed meeting place keeps its WORLD position during idle and reading projections", () => {
+  const mio = { id:"mio", room_id:"living", seat_id:"meeting-mio", position:[3.25,0.21,4.4] };
+  const source = worldHome.validateSnapshot(snapshot(mio));
+  const task = {actor_id:"mio", state:"running", current_activity:{kind:"hobby", label:"読書中", phase:"active", revision:2}};
+  for (const tasks of [[], [task]]) {
+    const seen = worldHome.residentDisplaySnapshot(source, tasks, observedAt).actors.find(a => a.id === "mio");
+    assert.equal(seen.seat_id, mio.seat_id);
+    assert.deepEqual(seen.position, mio.position);
+  }
+  const other = worldHome.validateSnapshot(snapshot({...mio, seat_id:"meeting-shiro"}));
+  assert.equal(other.actors.find(a => a.id === "mio").seat_id, undefined);
+});
+
 test("active readers occupy distinct shared seats and release them on task changes", () => {
   const activity = {kind: "hobby", label: "読書中", phase: "active", revision: 2};
   const source = snapshot(worldHome.residentIds.map(id => ({

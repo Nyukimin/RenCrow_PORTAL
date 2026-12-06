@@ -683,7 +683,7 @@
         !validStatuses.has(occurrence.status) || !meetingParticipants.has(occurrence.facilitator_id) ||
         !Number.isFinite(Date.parse(occurrence.scheduled_at)))) throw new Error("invalid meeting occurrence projection");
     if (occurrence?.topic != null && (!occurrence.topic.trim() || Array.from(occurrence.topic.trim()).length > 300)) throw new Error("invalid meeting topic projection");
-    if (occurrence?.proposer != null && occurrence.proposer !== "れん") throw new Error("invalid meeting proposer projection");
+    if (occurrence?.proposer != null && occurrence.proposer !== "れん" && occurrence.proposer !== occurrence.facilitator_id) throw new Error("invalid meeting proposer projection");
     const seenParticipants = new Set();
     const rows = meeting.participants.flatMap((participant) => {
       if (!participant || !meetingParticipants.has(participant.participant_id) || seenParticipants.has(participant.participant_id) ||

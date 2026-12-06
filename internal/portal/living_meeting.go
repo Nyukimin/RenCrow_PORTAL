@@ -20,8 +20,12 @@ const livingMeetingRequestBodyLimit = 4096
 var livingMeetingRequestIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 type livingMeetingConveneRequest struct {
-	Topic     string `json:"topic"`
-	RequestID string `json:"request_id"`
+	BookTitle      string `json:"book_title,omitempty"`
+	BoardThreadID  string `json:"board_thread_id,omitempty"`
+	BoardChannelID string `json:"board_channel_id,omitempty"`
+	FacilitatorID  string `json:"facilitator_id,omitempty"`
+	Topic          string `json:"topic"`
+	RequestID      string `json:"request_id"`
 }
 
 type livingMeetingConveneResponse struct {
@@ -31,12 +35,13 @@ type livingMeetingConveneResponse struct {
 }
 
 type livingMeetingOccurrence struct {
-	OccurrenceID string  `json:"occurrence_id"`
-	Status       string  `json:"status"`
-	Facilitator  string  `json:"facilitator_id"`
-	ScheduledAt  string  `json:"scheduled_at"`
-	Topic        *string `json:"topic,omitempty"`
-	Proposer     *string `json:"proposer,omitempty"`
+	ParticipantIDs []string `json:"participant_ids,omitempty"`
+	OccurrenceID   string   `json:"occurrence_id"`
+	Status         string   `json:"status"`
+	Facilitator    string   `json:"facilitator_id"`
+	ScheduledAt    string   `json:"scheduled_at"`
+	Topic          *string  `json:"topic,omitempty"`
+	Proposer       *string  `json:"proposer,omitempty"`
 }
 
 type livingMeetingSlot struct {
@@ -181,7 +186,17 @@ func projectLivingMeeting(body []byte) (livingMeetingResponse, error) {
 		if occurrence.Topic != nil && (strings.TrimSpace(*occurrence.Topic) != *occurrence.Topic || utf8.RuneCountInString(*occurrence.Topic) < 1 || utf8.RuneCountInString(*occurrence.Topic) > 300) {
 			return livingMeetingResponse{}, fmt.Errorf("invalid latest meeting topic")
 		}
-		if occurrence.Proposer != nil && *occurrence.Proposer != "れん" {
+		seen := make(map[string]bool, len(occurrence.ParticipantIDs))
+		for _, id := range occurrence.ParticipantIDs {
+			if !actors[id] || seen[id] {
+				return livingMeetingResponse{}, fmt.Errorf("invalid occurrence participant")
+			}
+			seen[id] = true
+		}
+		if len(seen) > 0 && !seen[occurrence.Facilitator] {
+			return livingMeetingResponse{}, fmt.Errorf("facilitator absent from roster")
+		}
+		if occurrence.Proposer != nil && *occurrence.Proposer != "れん" && *occurrence.Proposer != occurrence.Facilitator {
 			return livingMeetingResponse{}, fmt.Errorf("invalid latest meeting proposer")
 		}
 	}
@@ -308,6 +323,19 @@ func decodeLivingMeetingConveneRequest(w http.ResponseWriter, r *http.Request) (
 		return livingMeetingConveneRequest{}, fmt.Errorf("trailing meeting request data")
 	}
 	request.Topic = strings.TrimSpace(request.Topic)
+	if request.BookTitle != "" || request.BoardThreadID != "" || request.BoardChannelID != "" || request.FacilitatorID != "" {
+		if request.Topic == "" {
+			request.Topic = request.BookTitle
+		}
+		if request.BookTitle != request.Topic || strings.TrimSpace(request.BoardThreadID) != request.BoardThreadID || request.BoardThreadID == "" || strings.TrimSpace(request.BoardChannelID) != request.BoardChannelID || request.BoardChannelID == "" {
+			return livingMeetingConveneRequest{}, fmt.Errorf("invalid book meeting destination")
+		}
+		switch request.FacilitatorID {
+		case "mio", "shiro", "kuro", "midori":
+		default:
+			return livingMeetingConveneRequest{}, fmt.Errorf("invalid book meeting facilitator")
+		}
+	}
 	if utf8.RuneCountInString(request.Topic) < 1 || utf8.RuneCountInString(request.Topic) > 300 || !livingMeetingRequestIDPattern.MatchString(request.RequestID) {
 		return livingMeetingConveneRequest{}, fmt.Errorf("invalid meeting topic or request id")
 	}
@@ -324,7 +352,11 @@ func projectLivingMeetingConveneResponse(body []byte, requested livingMeetingCon
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return livingMeetingConveneResponse{}, fmt.Errorf("trailing meeting convene response data")
 	}
-	if response.RequestID != requested.RequestID || response.Topic != requested.Topic || response.Proposer != "れん" {
+	proposer := "れん"
+	if requested.BookTitle != "" {
+		proposer = requested.FacilitatorID
+	}
+	if response.RequestID != requested.RequestID || response.Topic != requested.Topic || response.Proposer != proposer {
 		return livingMeetingConveneResponse{}, fmt.Errorf("meeting convene response does not match request")
 	}
 	return response, nil
