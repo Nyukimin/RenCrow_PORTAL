@@ -497,6 +497,9 @@
     var hobbyCatalogLoader = null;
     var hobbyCatalog = null;
     var seats = new Map();
+    var diningChairs = new Map();
+    var mobileChairMeshes = new WeakSet();
+    var occupiedDiningSeats = new Set();
     var meetingGuestLayer = global.RenCrowMeetingGuests.create({
       THREE: THREE, scene: scene, readSeats: function () { return seats; }, assetRoot: ASSET_ROOT,
       assetVersion: options.assetVersion
@@ -1075,6 +1078,41 @@
       });
     }
 
+    function bindDiningChairs(nodes) {
+      const chairs = [...seats].filter(([, seat]) => seat.pulledX !== undefined);
+      for (const [id] of chairs) {
+        const group = new THREE.Group();
+        groundRoot.add(group);
+        diningChairs.set(id, group);
+      }
+      for (const row of metadata.groundLayout.filter(row => ["dining-aisle-chairs", "dining-window-chairs"].includes(row.name))) {
+        for (const name of row.objects) {
+          const part = nodes.get(name);
+          const center = new THREE.Box3().setFromObject(part).getCenter(new THREE.Vector3());
+          const distance = ([, seat]) => Math.hypot(center.x - seat.x, center.z - seat.z);
+          const [id] = chairs.reduce((nearest, chair) => distance(chair) < distance(nearest) ? chair : nearest);
+          diningChairs.get(id).add(part); // Both parents have the same floor-local transform.
+          part.traverse(mesh => mobileChairMeshes.add(mesh));
+        }
+      }
+    }
+
+    function positionDiningChairs() {
+      for (const [id, group] of diningChairs) {
+        const seat = seats.get(id);
+        const preview = demonstration?.clip.kind === "dining" &&
+          ((id === "dining" && ["sit", "activity", "stand"].includes(demonstration.stage)) ||
+           (id === "dining-guest" && demonstration.guest));
+        group.position.x = occupiedDiningSeats.has(id) || preview ? seat.pulledX - seat.x : 0;
+      }
+    }
+
+    function setMeetingGuests(occurrenceID, occupied) {
+      const guests = meetingGuestLayer.setMeetingGuests(occurrenceID, occupied);
+      occupiedDiningSeats = new Set([...(occupied || []), ...guests.map(guest => guest.seat_id)]);
+      return guests;
+    }
+
     function registerSeats(nodes) {
       var office = ["Seat_v4", "Seat_v4__PORTAL_EXTRA_SEAT", "Seat.002_v4", "Seat.002_v4__PORTAL_EXTRA_SEAT",
         "Seat.003_v4", "Seat.003_v4__PORTAL_EXTRA_SEAT", "Seat.005_v4", "Seat.005_v4__PORTAL_EXTRA_SEAT"];
@@ -1088,12 +1126,23 @@
         var center = box.getCenter(new THREE.Vector3());
         seats.set(key, { x: center.x, y: box.max.y, z: center.z, heading: heading });
       }
-      register("dining", "Seat.010_v4", -Math.PI / 2);
-      register("dining-guest", "Seat.007_v4", Math.PI / 2);
-      register("dining-aisle-north", "Seat.006_v4", Math.PI / 2);
-      register("dining-aisle-south", "Seat.008_v4", Math.PI / 2);
-      register("dining-window-north", "Seat.009_v4", -Math.PI / 2);
-      register("dining-window-south", "Seat.011_v4", -Math.PI / 2);
+      const table = bounds("Wood tabletop.006_v4");
+      function registerDining(key, name, heading) {
+        register(key, name, heading);
+        const seat = seats.get(key);
+        const surface = bounds(name);
+        const halfWidth = surface.max.x - seat.x;
+        seat.radius = Math.hypot(halfWidth, surface.max.z - seat.z);
+        // Leave room for the seated body and projecting feet on either side.
+        seat.pulledX = heading > 0 ? Math.min(seat.x, table.min.x - halfWidth - .52)
+          : Math.max(seat.x, table.max.x + halfWidth + .52);
+      }
+      registerDining("dining", "Seat.010_v4", -Math.PI / 2);
+      registerDining("dining-guest", "Seat.007_v4", Math.PI / 2);
+      registerDining("dining-aisle-north", "Seat.006_v4", Math.PI / 2);
+      registerDining("dining-aisle-south", "Seat.008_v4", Math.PI / 2);
+      registerDining("dining-window-north", "Seat.009_v4", -Math.PI / 2);
+      registerDining("dining-window-south", "Seat.011_v4", -Math.PI / 2);
       bounds("Round table top_v4").getCenter(meetingTableCenter);
       for (const [meetingID, restID, mesh, backEdge] of [
         ["meeting-sofa-left", "sofa-left", "Main seat cushion_v4", "Soft cushion.001_v4"],
@@ -1293,6 +1342,11 @@
       preview.time += dt;
       var state = motion.sampleClip(preview.clip, preview.time);
       preview.stage = state.stage;
+      if (preview.clip.kind === "dining" && state.mix) {
+        const seat = preview.clip.seat;
+        state.position[0] += (seat.pulledX - seat.x) * state.mix;
+        state.seatRadius = seat.radius * state.mix;
+      }
       state.seatY = preview.clip.seat?.y;
       state.seatKind = preview.clip.kind;
       if (state.stage === "done" && preview.doneAt === undefined) preview.doneAt = preview.time;
@@ -1305,7 +1359,7 @@
       if (preview.guest) {
         var seat = seats.get(preview.clip.kind + "-guest");
         var heading = Math.atan2(preview.clip.seat.x - seat.x, preview.clip.seat.z - seat.z);
-        seatedActor(preview.guest, preview.guestImages, { position:[seat.x, .21, seat.z], heading:heading, stage:"activity", time:state.time, mix:1, seatY:seat.y, seatKind:preview.clip.kind }, guestTalking ? "talk" : "sit");
+        seatedActor(preview.guest, preview.guestImages, { position:[seat.pulledX ?? seat.x, .21, seat.z], seatRadius:seat.pulledX === undefined ? undefined : seat.radius, heading:heading, stage:"activity", time:state.time, mix:1, seatY:seat.y, seatKind:preview.clip.kind }, guestTalking ? "talk" : "sit");
       }
       updateProps(preview, state);
     }
@@ -1357,7 +1411,7 @@
       var action = actor.seat_action === "read" ? "read" : heartbeatAction || actor.seat_action || "sit";
       var kind = actor.seat_id.startsWith("meeting-") ? "sofa" : actor.seat_id.split("-")[0];
       var time = currentTime() / 1000;
-      var position = seat.radius ? [seat.x, actor.position[1], seat.z] : actor.position;
+      var position = seat.radius ? [seat.pulledX ?? seat.x, actor.position[1], seat.z] : actor.position;
       var state = { position:position, heading:seat.heading, stage:"activity", mix:1, time:time, seatY:seat.y, seatKind:kind, seatRadius:seat.radius };
       seatedActor(resident, resident.livingArt, state, action);
       resident.walking = false;
@@ -1533,7 +1587,7 @@
           var elementCount = geometry.index ? geometry.index.count : geometry.attributes.position.count;
           triangleCount += Math.floor(elementCount / 3);
         }
-        if (!mergeableMesh(item) || item.renderOrder !== 0) return;
+        if (mobileChairMeshes.has(item) || !mergeableMesh(item) || item.renderOrder !== 0) return;
         item.updateWorldMatrix(true, false);
         var transform = new THREE.Matrix4().multiplyMatrices(inverseRoot, item.matrixWorld);
         if (transform.determinant() < 0) return;
@@ -2002,6 +2056,7 @@
         if (motionEnabled) {
           root.updateMatrixWorld(true);
           registerSeats(groundNodes);
+          bindDiningChairs(groundNodes);
         }
         var secondNodes = arrangeFloor(secondRoot, metadata.secondLayout);
         var atticNodes = arrangeFloor(atticRoot, metadata.atticLayout);
@@ -2188,6 +2243,17 @@
       }
       var candidates = [];
       var occupied = [];
+      // The guest sprites face this orthographic camera. Reserve their full
+      // screen rectangles so nearby residents' speech bubbles leave the feet clear.
+      const pixelsPerUnit = bounds.height * camera.zoom / (camera.top - camera.bottom);
+      for (const sprite of meetingGuestLayer.sprites()) {
+        if (!sprite.visible || !sprite.material.map.image?.width) continue;
+        const point = screenPoint(sprite.position);
+        const width = sprite.scale.x * pixelsPerUnit;
+        const height = sprite.scale.y * pixelsPerUnit;
+        occupied.push({ left:point.x - sprite.center.x * width, right:point.x + (1 - sprite.center.x) * width,
+          top:point.y - (1 - sprite.center.y) * height, bottom:point.y + sprite.center.y * height });
+      }
       var seatedBounds = new Map();
       if (worldHomeMode && worldHomeTimeline) {
         for (const resident of worldResidents) {
@@ -2411,6 +2477,7 @@
         progress: progress,
         elapsed: clock,
         residents: residentMap,
+        meetingGuests: meetingGuestLayer.snapshot(),
         desks: anchors,
         marker: {
           on: markerOn,
@@ -2468,6 +2535,8 @@
       updateMotionPreview(paused || worldHomeMode ? 0 : dt);
       updateResidentWorldPositions();
       var renderStart = currentTime();
+      positionDiningChairs();
+      meetingGuestLayer.positionSprites(camera);
       renderer.render(scene, camera);
       updateHeartbeatBubblePositions();
       lastFrameMs = currentTime() - renderStart;
@@ -2636,7 +2705,7 @@
       setWorldHomeMode: setWorldHomeMode,
       setWorldHomeSnapshot: setWorldHomeSnapshot,
       setWorldHomeSnapshotFresh: setWorldHomeSnapshotFresh,
-      setMeetingGuests: meetingGuestLayer.setMeetingGuests,
+      setMeetingGuests: setMeetingGuests,
       worldHomeReady: worldHomeReady,
       snapshot: snapshot
     };

@@ -174,7 +174,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 // Fingerprint the small assets that must update together on /living.
 func livingAssetVersion() (string, error) {
 	digest := sha256.New()
-	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "current-activity.js", "world-home.js", "hobby-motion.js", "meeting-guests.js", "scene.js", "living.js", "assets/avatar-kit.webp", "assets/avatar-muse.webp", "assets/avatar-goro.webp"} {
+	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "current-activity.js", "world-home.js", "hobby-motion.js", "meeting-guests.js", "scene.js", "living.js", "assets/seated-kit.webp", "assets/seated-muse.webp", "assets/seated-goro.webp"} {
 		file, err := webFiles.ReadFile("web/living/" + name)
 		if err != nil {
 			return "", fmt.Errorf("リビングのアセット %s を読む: %w", name, err)
