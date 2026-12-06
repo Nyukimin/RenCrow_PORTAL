@@ -386,6 +386,7 @@
     validateSnapshot: validateSnapshot,
     residentDisplaySnapshot: residentDisplaySnapshot,
     createTimeline: createTimeline,
+    isMeetingPlace: isMeetingPlace,
     describeActor: describeActor,
     roomLabel: roomLabel
   });

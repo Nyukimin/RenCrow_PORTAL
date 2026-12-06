@@ -525,8 +525,12 @@
     if (!scene.setWorldHomeSnapshot(accepted, worldHomeReceivedAt)) throw new Error("HOUSE resident display unavailable");
     if (!worldHomeFresh) scene.setWorldHomeSnapshotFresh(false);
     const awake = new Set(accepted.actors.filter(actor => actor.current_activity).map(actor => actor.id));
-    callScene("setHeartbeatBubbles", heartbeatBubbles.filter(bubble => awake.has(bubble.actor_id)));
     const actors = new Map(accepted.actors.map((actor) => [actor.id, actor]));
+    callScene("setHeartbeatBubbles", heartbeatBubbles.filter(bubble => awake.has(bubble.actor_id)).map(bubble => {
+      const actor = actors.get(bubble.actor_id);
+      if (!worldHome.isMeetingPlace(actor)) return bubble;
+      return { actor_id: actor.id, actor_name: bubble.actor_name, label: bubble.actor_name + "・会議席" };
+    }));
     cards.forEach((card) => {
       const status = card.querySelector(".resident-status");
       const actor = actors.get(card.dataset.card);
