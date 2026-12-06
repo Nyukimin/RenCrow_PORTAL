@@ -1058,25 +1058,27 @@
       register("dining-aisle-south", "Seat.008_v4", Math.PI / 2);
       register("dining-window-north", "Seat.009_v4", -Math.PI / 2);
       register("dining-window-south", "Seat.011_v4", -Math.PI / 2);
-      register("sofa", "Main seat cushion.001_v4", 0);
-      register("sofa-guest", "Main seat cushion.002_v4", 0);
       bounds("Round table top_v4").getCenter(meetingTableCenter);
-      for (const [id, mesh] of Object.entries({
-        "meeting-sofa-left": "Main seat cushion_v4", "meeting-sofa-center": "Main seat cushion.001_v4",
-        "meeting-sofa-right": "Main seat cushion.002_v4", "meeting-chaise": "Chaise seat_v4",
-        "meeting-stool": "ART_Living_knitted_pouf_0"
-      })) {
-        register(id, mesh, 0);
-        const seat = seats.get(id);
-        seat.heading = Math.atan2(meetingTableCenter.x - seat.x, meetingTableCenter.z - seat.z);
+      for (const [meetingID, restID, mesh] of [
+        ["meeting-sofa-left", "sofa-left", "Main seat cushion_v4"],
+        ["meeting-sofa-center", "sofa", "Main seat cushion.001_v4"],
+        ["meeting-sofa-right", "sofa-guest", "Main seat cushion.002_v4"],
+        ["meeting-chaise", "sofa-chaise", "Chaise seat_v4"],
+        ["meeting-stool", "sofa-stool", "ART_Living_knitted_pouf_0"]
+      ]) {
+        const surface = bounds(mesh);
+        const center = surface.getCenter(new THREE.Vector3());
+        // Place feet on the front portion of the seat, clear of the back pillows.
+        // The chaise opens to the left, toward the coffee table.
+        const chaise = restID === "sofa-chaise";
+        const poseX = chaise ? center.x + (surface.min.x - center.x) / 3 : center.x;
+        const frontFraction = restID === "sofa-stool" ? 0 : chaise ? 1 / 3 : 2 / 3;
+        const poseZ = center.z + (surface.max.z - center.z) * frontFraction;
+        const heading = Math.atan2(meetingTableCenter.x - poseX, meetingTableCenter.z - poseZ);
+        const seat = { x:center.x, y:surface.max.y, z:center.z, heading, poseX, poseZ };
+        seats.set(meetingID, seat);
+        seats.set(restID, restID === "sofa" || restID === "sofa-guest" ? { ...seat, heading:0 } : seat);
       }
-      // The left seat's center lies behind the blue throw pillow. Start the seated
-      // pose at the pillow's front edge, keeping the WORLD arrival point intact.
-      const leftSeat = seats.get("meeting-sofa-left");
-      leftSeat.poseZ = bounds("Soft cushion.001_v4").max.z;
-      seats.set("sofa-left", leftSeat);
-      seats.set("sofa-chaise", seats.get("meeting-chaise"));
-      seats.set("sofa-stool", seats.get("meeting-stool"));
       desks.forEach(function (desk, index) { register("desk-" + desk.residentId, office[index], Math.PI); });
       register("desk-lumina", office[3], Math.PI);
       worktops.set("dining", bounds("Wood tabletop.006_v4").max.y);
@@ -1232,7 +1234,9 @@
       setSpriteTexture(actor, actor.motionTexture);
       resizeResidentMesh(actor);
       var feetToHip = action === "sleep" || ["aka", "gin", "kin", "ao"].includes(actor.id) ? .015 : .145 * actor.height;
-      actor.mesh.position.y = state.seatY - state.position[1] - feetToHip;
+      // On upholstered seats the whole seated sprite rests on the surface.
+      var footOffset = state.seatKind === "sofa" ? SPRITE_FOOT_INSET * actor.height : -feetToHip;
+      actor.mesh.position.y = state.seatY - state.position[1] + footOffset;
       var forward = state.seatKind === "sofa" ? .22 : .13;
       actor.mesh.position.x = Math.sin(state.heading) * forward;
       actor.mesh.position.z = Math.cos(state.heading) * forward;
@@ -1311,7 +1315,7 @@
       var action = actor.seat_action === "read" ? "read" : heartbeatAction || actor.seat_action || "sit";
       var kind = actor.seat_id.startsWith("meeting-") ? "sofa" : actor.seat_id.split("-")[0];
       var time = currentTime() / 1000;
-      var position = seat.poseZ === undefined ? actor.position : [actor.position[0], actor.position[1], seat.poseZ];
+      var position = seat.poseZ === undefined ? actor.position : [seat.poseX, actor.position[1], seat.poseZ];
       var state = { position:position, heading:seat.heading, stage:"activity", mix:1, time:time, seatY:seat.y, seatKind:kind };
       seatedActor(resident, resident.livingArt, state, action);
       resident.walking = false;
