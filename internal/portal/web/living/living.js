@@ -113,6 +113,16 @@
   let worldHomeFresh = false;
   let formationOccurrence = "";
   let formationBookTitle = "";
+  let renderedSeatAckTarget = null;
+  let renderedSeatAckSignature = "";
+  let renderedSeatAckAttempts = 0;
+  let renderedSeatAckInFlight = false;
+  let renderedSeatAckConfirmed = false;
+  let renderedSeatAckTimer = null;
+  let renderedSeatAckController = null;
+  let renderedSeatAckGeneration = 0;
+  let renderedSeatAckEvidence = [];
+  let renderedSeatAckEvidenceAt = 0;
   let nextFormationCheck = 0;
   let formationRequest = null;
   let worldHomePollTimer = null;
@@ -534,12 +544,14 @@
     nextFormationCheck = performance.now() + 5000;
     let occurrenceID = "";
     let bookTitle = "";
+    let seatAckTarget = null;
     try {
       const response = await fetch("/api/living/meeting", {
         credentials: "same-origin", cache: "no-store", signal: controller.signal
       });
       if (response.ok) {
         const { latest_occurrence: occurrence } = await response.json();
+        seatAckTarget = bookMeetingSeatAcknowledgementTarget(occurrence);
         if (["gathering", "reporting", "answering", "finishing"].includes(occurrence?.status) &&
             typeof occurrence.occurrence_id === "string") {
           occurrenceID = occurrence.occurrence_id;
@@ -555,11 +567,124 @@
       window.clearTimeout(timer);
       if (formationRequest === controller) formationRequest = null;
     }
-    if (worldHomeLive && version === worldHomeRequestVersion &&
-        (occurrenceID !== formationOccurrence || bookTitle !== formationBookTitle)) {
+    if (worldHomeLive && version === worldHomeRequestVersion) {
+      const seatAckTargetChanged = updateRenderedSeatAckTarget(seatAckTarget);
+      if (occurrenceID === formationOccurrence && bookTitle === formationBookTitle && !seatAckTargetChanged) return;
       formationOccurrence = occurrenceID;
       formationBookTitle = bookTitle;
       renderWorldResidents();
+    }
+  }
+
+  function bookMeetingSeatAcknowledgementTarget(occurrence) {
+    if (!occurrence || occurrence.status !== "gathering" || typeof occurrence.occurrence_id !== "string" || !occurrence.occurrence_id ||
+        typeof occurrence.book_title !== "string" || !occurrence.book_title.trim() || occurrence.living_seated_acknowledged !== false ||
+        !Array.isArray(occurrence.participant_ids) || occurrence.participant_ids.length !== 4 ||
+        !Array.isArray(occurrence.world_seat_assignments) || occurrence.world_seat_assignments.length !== 4) return null;
+    const allowedActors = new Set(["mio", "shiro", "kuro", "midori"]);
+    const allowedSeats = new Set(["meeting-sofa-left", "meeting-sofa-center", "meeting-sofa-right", "meeting-chaise", "meeting-stool"]);
+    const participants = new Set(occurrence.participant_ids);
+    if (participants.size !== 4 || [...participants].some(actorID => !allowedActors.has(actorID))) return null;
+    const seats = Object.create(null);
+    const occupied = new Set();
+    for (const assignment of occurrence.world_seat_assignments) {
+      if (!assignment || !participants.has(assignment.actor_id) || !allowedSeats.has(assignment.slot_id) ||
+          Object.hasOwn(seats, assignment.actor_id) || occupied.has(assignment.slot_id)) return null;
+      seats[assignment.actor_id] = assignment.slot_id;
+      occupied.add(assignment.slot_id);
+    }
+    return Object.keys(seats).length === participants.size
+      ? { occurrence_id: occurrence.occurrence_id, seats }
+      : null;
+  }
+
+  function updateRenderedSeatAckTarget(target) {
+    const entries = target ? Object.entries(target.seats).sort(([a], [b]) => a.localeCompare(b)) : [];
+    const signature = target ? JSON.stringify([target.occurrence_id, entries]) : "";
+    if (signature === renderedSeatAckSignature) return false;
+    renderedSeatAckSignature = signature;
+    renderedSeatAckTarget = target;
+    renderedSeatAckAttempts = 0;
+    renderedSeatAckInFlight = false;
+    renderedSeatAckConfirmed = false;
+    renderedSeatAckEvidence = [];
+    renderedSeatAckEvidenceAt = 0;
+    renderedSeatAckGeneration += 1;
+    if (renderedSeatAckTimer !== null) window.clearTimeout(renderedSeatAckTimer);
+    renderedSeatAckTimer = null;
+    renderedSeatAckController?.abort();
+    renderedSeatAckController = null;
+    scene?.setRenderedLivingSeatObserver?.(target ? confirmRenderedLivingSeats : null, target ? Object.keys(target.seats) : []);
+    return true;
+  }
+
+  function renderedSeatReportsMatchTarget(reports, target) {
+    if (!Array.isArray(reports) || !target) return false;
+    const seenActors = new Set();
+    const seenSeats = new Set();
+    for (const report of reports) {
+      if (!report || !Object.hasOwn(target.seats, report.actor_id)) continue;
+      if (report.sprite_visible !== true || report.bubble_visible !== true || report.bubble_label !== "会議中" ||
+          typeof report.slot_id !== "string" || seenActors.has(report.actor_id) || seenSeats.has(report.slot_id) ||
+          target.seats[report.actor_id] !== report.slot_id) return false;
+      seenActors.add(report.actor_id);
+      seenSeats.add(report.slot_id);
+    }
+    return seenActors.size === 4 && Object.keys(target.seats).every(actorID => seenActors.has(actorID));
+  }
+
+  function confirmRenderedLivingSeats(reports) {
+    renderedSeatAckEvidence = Array.isArray(reports) ? reports : [];
+    renderedSeatAckEvidenceAt = performance.now();
+    if (!renderedSeatAckTarget || renderedSeatAckConfirmed || renderedSeatAckInFlight || renderedSeatAckTimer !== null ||
+        !worldHomeLive || activeView !== "workplace" || document.visibilityState !== "visible" ||
+        !renderedSeatReportsMatchTarget(renderedSeatAckEvidence, renderedSeatAckTarget)) return;
+    void postRenderedLivingSeatAcknowledgement(renderedSeatAckGeneration);
+  }
+
+  async function postRenderedLivingSeatAcknowledgement(generation) {
+    if (generation !== renderedSeatAckGeneration || !renderedSeatAckTarget || renderedSeatAckConfirmed ||
+        !worldHomeLive || activeView !== "workplace" || document.visibilityState !== "visible" ||
+        performance.now() - renderedSeatAckEvidenceAt > 1000 ||
+        !renderedSeatReportsMatchTarget(renderedSeatAckEvidence, renderedSeatAckTarget)) return;
+    const target = renderedSeatAckTarget;
+    const controller = new AbortController();
+    renderedSeatAckController = controller;
+    renderedSeatAckAttempts = Math.min(renderedSeatAckAttempts + 1, 7);
+    renderedSeatAckInFlight = true;
+    const timer = window.setTimeout(() => controller.abort(), worldHomeFetchTimeoutMs);
+    let retryable = false;
+    try {
+      const response = await fetch("/api/living/meeting", {
+        method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal,
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ action: "confirm_living_seated", occurrence_id: target.occurrence_id, seats: target.seats }),
+      });
+      if (response.status === 202) {
+        const result = await response.json();
+        if (result?.occurrence_id === target.occurrence_id && result.acknowledged === true && generation === renderedSeatAckGeneration) {
+          renderedSeatAckConfirmed = true;
+          scene?.setRenderedLivingSeatObserver?.(null, []);
+        } else {
+          retryable = true;
+        }
+      } else {
+        retryable = response.status === 409 || response.status >= 500;
+      }
+    } catch {
+      retryable = true;
+    } finally {
+      window.clearTimeout(timer);
+      if (renderedSeatAckController === controller) renderedSeatAckController = null;
+      if (generation === renderedSeatAckGeneration) renderedSeatAckInFlight = false;
+    }
+    if (retryable && generation === renderedSeatAckGeneration && renderedSeatAckTarget &&
+        worldHomeLive && activeView === "workplace" && document.visibilityState === "visible") {
+      const delay = Math.min(500 * (2 ** (renderedSeatAckAttempts - 1)), 30000);
+      renderedSeatAckTimer = window.setTimeout(() => {
+        renderedSeatAckTimer = null;
+        void postRenderedLivingSeatAcknowledgement(generation);
+      }, delay);
     }
   }
 
@@ -700,6 +825,8 @@
       formationRequest?.abort();
       formationRequest = null;
       formationOccurrence = "";
+      formationBookTitle = "";
+      updateRenderedSeatAckTarget(null);
       nextFormationCheck = 0;
       callScene("setMeetingGuests", "", []);
       worldHomeLatest = null;
@@ -991,6 +1118,8 @@
   if (canvas && typeof window.createHouseScene === "function") {
     try {
       scene = window.createHouseScene(canvas, { cameraMotionEnabled: viewMotionEnabled, initialView: internalView(activeView), assetVersion: living.dataset.assetVersion, motionPreview: motionPreviewEnabled, manualMotion: true, houseAssetVerified, houseSha256: living.dataset.houseSha256, onResidentActivate: id => { void activateResident(id); } });
+      scene.setRenderedLivingSeatObserver?.(renderedSeatAckTarget && !renderedSeatAckConfirmed ? confirmRenderedLivingSeats : null,
+        renderedSeatAckTarget && !renderedSeatAckConfirmed ? Object.keys(renderedSeatAckTarget.seats) : []);
       window.housePreview = scene;
       callScene("setView", internalView(activeView));
       callScene("setPaused", isPaused);

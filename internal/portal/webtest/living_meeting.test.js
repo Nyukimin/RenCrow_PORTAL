@@ -33,6 +33,10 @@ const meetingBubbleWithWorkTitle = livingSource.slice(
   livingSource.indexOf("  function meetingBubbleWithWorkTitle("),
   livingSource.indexOf("\n  function showWorldHomeSnapshot", livingSource.indexOf("  function meetingBubbleWithWorkTitle(")),
 );
+const seatAcknowledgementFunctions = livingSource.slice(
+  livingSource.indexOf("  function bookMeetingSeatAcknowledgementTarget("),
+  livingSource.indexOf("\n  function renderWorldResidents", livingSource.indexOf("  function bookMeetingSeatAcknowledgementTarget(")),
+);
 
 function navigationContext(initialSearch) {
   const classes = {scene: { hidden: false }, meeting: { hidden: true }};
@@ -220,4 +224,68 @@ test("book meeting bubbles omit work titles while daily meeting bubbles retain t
   assert.deepEqual(JSON.parse(context.titleFor(bubble, source, "猫と本")), bubble, "book occurrence title stays the visible bubble label");
   assert.deepEqual(JSON.parse(context.titleFor(bubble, source, "")), { ...bubble, title: source.current_activity.label },
     "daily meeting keeps its descriptive work title");
+});
+
+test("only a visible four-seat rendered report can trigger bounded idempotent acknowledgement retries", async () => {
+  const occurrence = {
+    occurrence_id: "book-occurrence", status: "gathering", book_title: "猫と本", participant_ids: ["mio", "shiro", "kuro", "midori"],
+    world_seat_assignments: [
+      { actor_id: "mio", slot_id: "meeting-sofa-left" }, { actor_id: "shiro", slot_id: "meeting-sofa-center" },
+      { actor_id: "kuro", slot_id: "meeting-sofa-right" }, { actor_id: "midori", slot_id: "meeting-chaise" },
+    ], living_seated_acknowledged: false,
+  };
+  let now = 100;
+  let nextTimerID = 0;
+  const timers = [];
+  const requests = [];
+  const statuses = [409, 409, 409, 409, 409, 409, 202];
+  const context = {
+    window: {
+      setTimeout(fn, delay) { const timer = { id: ++nextTimerID, fn, delay }; timers.push(timer); return timer.id; },
+      clearTimeout(id) { const index = timers.findIndex(timer => timer.id === id); if (index >= 0) timers.splice(index, 1); },
+    },
+    document: { visibilityState: "visible" }, performance: { now: () => now }, AbortController,
+    worldHomeFetchTimeoutMs: 1000, worldHomeLive: true, activeView: "workplace", scene: null,
+    renderedSeatAckTarget: null, renderedSeatAckSignature: "", renderedSeatAckAttempts: 0,
+    renderedSeatAckInFlight: false, renderedSeatAckConfirmed: false, renderedSeatAckTimer: null,
+    renderedSeatAckController: null, renderedSeatAckGeneration: 0, renderedSeatAckEvidence: [], renderedSeatAckEvidenceAt: 0,
+    fetch: async (_url, options) => {
+      requests.push(options.body);
+      const status = statuses.shift();
+      return { status, json: async () => ({ occurrence_id: "book-occurrence", acknowledged: true }) };
+    },
+  };
+  vm.createContext(context);
+  vm.runInContext(`${seatAcknowledgementFunctions}\nthis.targetFor = bookMeetingSeatAcknowledgementTarget;\nthis.setTarget = updateRenderedSeatAckTarget;\nthis.report = confirmRenderedLivingSeats;`, context);
+  const target = context.targetFor(occurrence);
+  assert.ok(target, "book gathering metadata yields a canonical seat target");
+  assert.equal(context.targetFor({ ...occurrence, living_seated_acknowledged: true }), null);
+  assert.equal(context.targetFor({ ...occurrence, status: "reporting" }), null);
+  assert.equal(context.targetFor({ ...occurrence, book_title: undefined }), null);
+  context.setTarget(target);
+  const reports = Object.entries(target.seats).map(([actor_id, slot_id]) => ({
+    actor_id, slot_id, sprite_visible: true, bubble_visible: true, bubble_label: "会議中",
+  }));
+  const laggingKuro = reports.map(report => report.actor_id === "kuro" ? { ...report, sprite_visible: false } : report);
+  context.report(laggingKuro);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 0, "GET metadata and three visible seats cannot acknowledge while Kuro lags");
+
+  context.report(reports);
+  await new Promise(resolve => setImmediate(resolve));
+  while (timers.length) {
+    const timer = timers.shift();
+    now += timer.delay;
+    context.report(reports);
+    timer.fn();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assert.equal(requests.length, 7, "a slow gathering remains retryable beyond the initial retry window");
+  assert.ok(requests.every(body => body === requests[0]), "every retry reuses the exact idempotent acknowledgement payload");
+  assert.deepEqual(JSON.parse(requests[0]), {
+    action: "confirm_living_seated", occurrence_id: "book-occurrence", seats: target.seats,
+  });
+  assert.equal(context.renderedSeatAckConfirmed, true);
+  context.report(reports);
+  assert.equal(requests.length, 7, "confirmed acknowledgement stops further requests");
 });

@@ -35,14 +35,32 @@ type livingMeetingConveneResponse struct {
 }
 
 type livingMeetingOccurrence struct {
-	ParticipantIDs []string `json:"participant_ids,omitempty"`
-	BookTitle      *string  `json:"book_title,omitempty"`
-	OccurrenceID   string   `json:"occurrence_id"`
-	Status         string   `json:"status"`
-	Facilitator    string   `json:"facilitator_id"`
-	ScheduledAt    string   `json:"scheduled_at"`
-	Topic          *string  `json:"topic,omitempty"`
-	Proposer       *string  `json:"proposer,omitempty"`
+	ParticipantIDs           []string                           `json:"participant_ids,omitempty"`
+	BookTitle                *string                            `json:"book_title,omitempty"`
+	WorldSeatAssignments     []livingMeetingWorldSeatAssignment `json:"world_seat_assignments,omitempty"`
+	LivingSeatedAcknowledged *bool                              `json:"living_seated_acknowledged,omitempty"`
+	OccurrenceID             string                             `json:"occurrence_id"`
+	Status                   string                             `json:"status"`
+	Facilitator              string                             `json:"facilitator_id"`
+	ScheduledAt              string                             `json:"scheduled_at"`
+	Topic                    *string                            `json:"topic,omitempty"`
+	Proposer                 *string                            `json:"proposer,omitempty"`
+}
+
+type livingMeetingWorldSeatAssignment struct {
+	ActorID string `json:"actor_id"`
+	SlotID  string `json:"slot_id"`
+}
+
+type livingMeetingSeatAcknowledgementRequest struct {
+	Action       string            `json:"action"`
+	OccurrenceID string            `json:"occurrence_id"`
+	Seats        map[string]string `json:"seats"`
+}
+
+type livingMeetingSeatAcknowledgementResponse struct {
+	OccurrenceID string `json:"occurrence_id"`
+	Acknowledged bool   `json:"acknowledged"`
 }
 
 type livingMeetingSlot struct {
@@ -67,7 +85,7 @@ type livingMeetingResponse struct {
 func (h *handler) serveLivingMeeting(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodPost {
-		h.serveLivingMeetingConvene(w, r)
+		h.serveLivingMeetingPost(w, r)
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -126,6 +144,135 @@ func (h *handler) serveLivingMeeting(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writeJSON(w, http.StatusOK, projected)
+}
+
+func (h *handler) serveLivingMeetingPost(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, livingMeetingRequestBodyLimit)
+	body, err := io.ReadAll(r.Body)
+	if err != nil || len(body) > livingMeetingRequestBodyLimit {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid meeting request"})
+		return
+	}
+	var action struct {
+		Action string `json:"action"`
+	}
+	_ = json.Unmarshal(body, &action)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	if action.Action == "confirm_living_seated" {
+		h.serveLivingMeetingSeatAcknowledgement(w, r)
+		return
+	}
+	h.serveLivingMeetingConvene(w, r)
+}
+
+func (h *handler) serveLivingMeetingSeatAcknowledgement(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unexpected query"})
+		return
+	}
+	if !sameOriginOrNonBrowser(r) || (r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin meeting request is not allowed"})
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "application/json required"})
+		return
+	}
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var requested livingMeetingSeatAcknowledgementRequest
+	if err := decoder.Decode(&requested); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid meeting acknowledgement"})
+		return
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF || !validLivingMeetingSeatAcknowledgement(requested) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid meeting acknowledgement"})
+		return
+	}
+	if h.coreURL == nil {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	coreIP := net.ParseIP(h.coreURL.Hostname())
+	if coreIP == nil || !coreIP.IsLoopback() {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	body, err := json.Marshal(requested)
+	if err != nil {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	target := *h.coreURL
+	target.Path = "/viewer/living/meeting"
+	target.RawPath = ""
+	target.RawQuery = ""
+	target.ForceQuery = false
+	target.Fragment = ""
+	target.RawFragment = ""
+	target.User = nil
+	request, err := http.NewRequestWithContext(r.Context(), http.MethodPost, target.String(), bytes.NewReader(body))
+	if err != nil {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-RenCrow-Client", "RenCrow_PORTAL")
+	request.Header.Set(interactionProfileHeader, "portal-living")
+	response, err := h.livingHeartbeat.Do(request)
+	if err != nil {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusBadRequest {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid meeting acknowledgement"})
+		return
+	}
+	if response.StatusCode == http.StatusConflict {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "meeting seat acknowledgement conflict"})
+		return
+	}
+	if response.StatusCode != http.StatusAccepted || response.ContentLength > livingMeetingRequestBodyLimit {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	responseBody, err := io.ReadAll(io.LimitReader(response.Body, livingMeetingRequestBodyLimit+1))
+	if err != nil || len(responseBody) > livingMeetingRequestBodyLimit {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	var acknowledged livingMeetingSeatAcknowledgementResponse
+	responseDecoder := json.NewDecoder(bytes.NewReader(responseBody))
+	responseDecoder.DisallowUnknownFields()
+	if err := responseDecoder.Decode(&acknowledged); err != nil || responseDecoder.Decode(new(any)) != io.EOF ||
+		acknowledged.OccurrenceID != requested.OccurrenceID || !acknowledged.Acknowledged {
+		writeLivingMeetingConveneUnavailable(w)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writeJSON(w, http.StatusAccepted, acknowledged)
+}
+
+func validLivingMeetingSeatAcknowledgement(request livingMeetingSeatAcknowledgementRequest) bool {
+	if request.Action != "confirm_living_seated" || request.OccurrenceID == "" || len(request.OccurrenceID) > 256 || len(request.Seats) != 4 {
+		return false
+	}
+	actors := map[string]bool{"mio": true, "shiro": true, "kuro": true, "midori": true}
+	seats := map[string]bool{
+		"meeting-sofa-left": true, "meeting-sofa-center": true, "meeting-sofa-right": true,
+		"meeting-chaise": true, "meeting-stool": true,
+	}
+	used := make(map[string]bool, len(request.Seats))
+	for actorID, seatID := range request.Seats {
+		if !actors[actorID] || !seats[seatID] || used[seatID] {
+			return false
+		}
+		used[seatID] = true
+	}
+	return true
 }
 
 func projectLivingMeeting(body []byte) (livingMeetingResponse, error) {
@@ -190,6 +337,9 @@ func projectLivingMeeting(body []byte) (livingMeetingResponse, error) {
 		if occurrence.BookTitle != nil && (strings.TrimSpace(*occurrence.BookTitle) != *occurrence.BookTitle || utf8.RuneCountInString(*occurrence.BookTitle) < 1 || utf8.RuneCountInString(*occurrence.BookTitle) > 300) {
 			return livingMeetingResponse{}, fmt.Errorf("invalid latest book meeting title")
 		}
+		if err := validateLivingMeetingSeatProjection(occurrence); err != nil {
+			return livingMeetingResponse{}, err
+		}
 		seen := make(map[string]bool, len(occurrence.ParticipantIDs))
 		for _, id := range occurrence.ParticipantIDs {
 			if !actors[id] || seen[id] {
@@ -231,6 +381,50 @@ func projectLivingMeeting(body []byte) (livingMeetingResponse, error) {
 		}
 	}
 	return received, nil
+}
+
+func validateLivingMeetingSeatProjection(occurrence *livingMeetingOccurrence) error {
+	if occurrence == nil {
+		return nil
+	}
+	if occurrence.BookTitle == nil {
+		if len(occurrence.WorldSeatAssignments) > 0 || occurrence.LivingSeatedAcknowledged != nil {
+			return fmt.Errorf("seat acknowledgement metadata has no book meeting")
+		}
+		return nil
+	}
+	if len(occurrence.ParticipantIDs) != 4 || len(occurrence.WorldSeatAssignments) != 4 || occurrence.LivingSeatedAcknowledged == nil {
+		return fmt.Errorf("invalid book meeting seat assignment projection")
+	}
+	participants := make(map[string]bool, len(occurrence.ParticipantIDs))
+	for _, actorID := range occurrence.ParticipantIDs {
+		switch actorID {
+		case "mio", "shiro", "kuro", "midori":
+		default:
+			return fmt.Errorf("invalid book meeting participant")
+		}
+		if participants[actorID] {
+			return fmt.Errorf("duplicate book meeting participant")
+		}
+		participants[actorID] = true
+	}
+	allowedSeats := map[string]bool{
+		"meeting-sofa-left": true, "meeting-sofa-center": true, "meeting-sofa-right": true,
+		"meeting-chaise": true, "meeting-stool": true,
+	}
+	seenActors := make(map[string]bool, len(occurrence.WorldSeatAssignments))
+	seenSeats := make(map[string]bool, len(occurrence.WorldSeatAssignments))
+	for _, assignment := range occurrence.WorldSeatAssignments {
+		if !participants[assignment.ActorID] || seenActors[assignment.ActorID] || !allowedSeats[assignment.SlotID] || seenSeats[assignment.SlotID] {
+			return fmt.Errorf("invalid book meeting world seat assignment")
+		}
+		seenActors[assignment.ActorID] = true
+		seenSeats[assignment.SlotID] = true
+	}
+	if len(seenActors) != len(participants) {
+		return fmt.Errorf("book meeting seat assignments do not match participants")
+	}
+	return nil
 }
 
 func (h *handler) serveLivingMeetingConvene(w http.ResponseWriter, r *http.Request) {

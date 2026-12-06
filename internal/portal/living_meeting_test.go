@@ -2,6 +2,7 @@ package portal
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,7 +46,14 @@ func TestProjectLivingMeetingValidatesCanonicalPublicProjection(t *testing.T) {
 		t.Fatalf("meeting topic attribution projection = %#v", projected.LatestOccurrence)
 	}
 	bookProjection := validLivingMeetingProjection()
+	bookProjection.LatestOccurrence.Status = "gathering"
+	bookProjection.LatestOccurrence.ParticipantIDs = []string{"mio", "shiro", "kuro", "midori"}
 	bookProjection.LatestOccurrence.BookTitle = stringPointer("猫と本")
+	bookProjection.LatestOccurrence.LivingSeatedAcknowledged = boolPointer(false)
+	bookProjection.LatestOccurrence.WorldSeatAssignments = []livingMeetingWorldSeatAssignment{
+		{ActorID: "mio", SlotID: "meeting-sofa-left"}, {ActorID: "shiro", SlotID: "meeting-sofa-center"},
+		{ActorID: "kuro", SlotID: "meeting-sofa-right"}, {ActorID: "midori", SlotID: "meeting-chaise"},
+	}
 	bookBody, err := json.Marshal(bookProjection)
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +61,62 @@ func TestProjectLivingMeetingValidatesCanonicalPublicProjection(t *testing.T) {
 	projectedBook, err := projectLivingMeeting(bookBody)
 	if err != nil || projectedBook.LatestOccurrence.BookTitle == nil || *projectedBook.LatestOccurrence.BookTitle != "猫と本" {
 		t.Fatalf("canonical book title projection = %#v, error = %v", projectedBook.LatestOccurrence, err)
+	}
+}
+
+func boolPointer(value bool) *bool { return &value }
+
+func TestLivingMeetingSeatAcknowledgementRequiresFourUniqueCanonicalAssignments(t *testing.T) {
+	valid := livingMeetingSeatAcknowledgementRequest{Action: "confirm_living_seated", OccurrenceID: "book-1", Seats: map[string]string{
+		"mio": "meeting-sofa-left", "shiro": "meeting-sofa-center", "kuro": "meeting-sofa-right", "midori": "meeting-chaise",
+	}}
+	if !validLivingMeetingSeatAcknowledgement(valid) {
+		t.Fatal("valid four-actor seat acknowledgement was rejected")
+	}
+	for _, invalid := range []livingMeetingSeatAcknowledgementRequest{
+		{Action: "confirm_living_seated", OccurrenceID: "book-1", Seats: map[string]string{"mio": "meeting-sofa-left"}},
+		{Action: "confirm_living_seated", OccurrenceID: "book-1", Seats: map[string]string{"mio": "meeting-sofa-left", "shiro": "meeting-sofa-left", "kuro": "meeting-sofa-right", "midori": "meeting-chaise"}},
+		{Action: "confirm_living_seated", OccurrenceID: "book-1", Seats: map[string]string{"mio": "meeting-sofa-left", "shiro": "meeting-sofa-center", "kuro": "meeting-sofa-right", "gin": "meeting-chaise"}},
+		{Action: "confirm_living_seated", OccurrenceID: "book-1", Seats: map[string]string{"mio": "meeting-sofa-left", "shiro": "meeting-sofa-center", "kuro": "meeting-sofa-right", "midori": "desk-midori"}},
+	} {
+		if validLivingMeetingSeatAcknowledgement(invalid) {
+			t.Fatalf("invalid seat acknowledgement was accepted: %+v", invalid)
+		}
+	}
+}
+
+func TestLivingMeetingSeatAcknowledgementRelaysOnlyTheExplicitRequest(t *testing.T) {
+	var received livingMeetingSeatAcknowledgementRequest
+	var gotPath, gotClient, gotProfile string
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotClient, gotProfile = r.URL.Path, r.Header.Get("X-RenCrow-Client"), r.Header.Get(interactionProfileHeader)
+		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
+			t.Errorf("decode CORE acknowledgement: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{"occurrence_id":"book-1","acknowledged":true}`)
+	}))
+	defer core.Close()
+	cfg := DefaultConfig()
+	cfg.CoreURL = core.URL
+	handler, err := NewHandler(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"action":"confirm_living_seated","occurrence_id":"book-1","seats":{"mio":"meeting-sofa-left","shiro":"meeting-sofa-center","kuro":"meeting-sofa-right","midori":"meeting-chaise"}}`
+	request := httptest.NewRequest(http.MethodPost, "http://portal.example/api/living/meeting", strings.NewReader(body))
+	request.Header.Set("Origin", "http://portal.example")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-RenCrow-Client", "spoofed")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusAccepted || !strings.Contains(recorder.Body.String(), `"acknowledged":true`) {
+		t.Fatalf("acknowledgement status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if gotPath != "/viewer/living/meeting" || gotClient != "RenCrow_PORTAL" || gotProfile != "portal-living" ||
+		received.Action != "confirm_living_seated" || received.OccurrenceID != "book-1" || len(received.Seats) != 4 {
+		t.Fatalf("CORE acknowledgement request=%+v path=%q client=%q profile=%q", received, gotPath, gotClient, gotProfile)
 	}
 }
 
