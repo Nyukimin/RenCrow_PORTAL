@@ -1070,7 +1070,11 @@
         const seat = seats.get(id);
         seat.heading = Math.atan2(meetingTableCenter.x - seat.x, meetingTableCenter.z - seat.z);
       }
-      seats.set("sofa-left", seats.get("meeting-sofa-left"));
+      // The left seat's center lies behind the blue throw pillow. Start the seated
+      // pose at the pillow's front edge, keeping the WORLD arrival point intact.
+      const leftSeat = seats.get("meeting-sofa-left");
+      leftSeat.poseZ = bounds("Soft cushion.001_v4").max.z;
+      seats.set("sofa-left", leftSeat);
       seats.set("sofa-chaise", seats.get("meeting-chaise"));
       seats.set("sofa-stool", seats.get("meeting-stool"));
       desks.forEach(function (desk, index) { register("desk-" + desk.residentId, office[index], Math.PI); });
@@ -1307,7 +1311,8 @@
       var action = actor.seat_action === "read" ? "read" : heartbeatAction || actor.seat_action || "sit";
       var kind = actor.seat_id.startsWith("meeting-") ? "sofa" : actor.seat_id.split("-")[0];
       var time = currentTime() / 1000;
-      var state = { position:actor.position, heading:seat.heading, stage:"activity", mix:1, time:time, seatY:seat.y, seatKind:kind };
+      var position = seat.poseZ === undefined ? actor.position : [actor.position[0], actor.position[1], seat.poseZ];
+      var state = { position:position, heading:seat.heading, stage:"activity", mix:1, time:time, seatY:seat.y, seatKind:kind };
       seatedActor(resident, resident.livingArt, state, action);
       resident.walking = false;
       var propKey = actor.seat_id + ":" + action;

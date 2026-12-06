@@ -87,7 +87,7 @@ function registerMeasuredSeatFixture(positions) {
     min: { x: position[0] - 0.05, y: position[1] - 0.02, z: position[2] - 0.05 },
     max: { x: position[0] + 0.05, y: position[1], z: position[2] + 0.05 },
   });
-  positions = { "Main seat cushion_v4": [1.43,1.264,0.09], "Chaise seat_v4": [5.4,1.27,1.06],
+  positions = { "Soft cushion.001_v4": [1.93,1.99,0.53], "Main seat cushion_v4": [1.43,1.264,0.09], "Chaise seat_v4": [5.4,1.27,1.06],
     "ART_Living_knitted_pouf_0": [0.85,0.809,1.84], "Round table top_v4": [3,0.75,1.75], ...positions };
   const nodes = new Map(Object.entries(positions).map(([name, position]) => [name, boundsFor(position)]));
   const officeSeats = [
@@ -786,6 +786,13 @@ test("heartbeat activity chooses read, tea, and talk poses without mutating WORL
     "Wood tabletop.006_v4": [11, 0.72, 1],
   };
   const seats = registerMeasuredSeatFixture(measured);
+  for (const seatID of ["sofa-left", "meeting-sofa-left"]) {
+    for (const residentID of ["kuro", "shiro", "midori", "mio", "lumina", "aka", "ao", "kin", "gin"]) {
+      const arrival = Object.freeze([1.43, 0.21, 0.09]);
+      const { state } = renderSeatFixture(seats, seatID, arrival, null, { residentID });
+      assert.deepEqual(Array.from(state.position), [arrival[0], arrival[1], 0.53 + 0.05], residentID);
+    }
+  }
   for (const [seatID, activity, expected, position] of [
     ["sofa", "sofa_reading", "read", [0, 0.21, 1]],
     ["sofa-guest", "sofa_chat", "talk", [0, 0.21, 2]],
