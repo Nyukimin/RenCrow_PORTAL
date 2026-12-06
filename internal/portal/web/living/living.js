@@ -529,7 +529,7 @@
     callScene("setHeartbeatBubbles", heartbeatBubbles.filter(bubble => awake.has(bubble.actor_id)).map(bubble => {
       const actor = actors.get(bubble.actor_id);
       if (!worldHome.isMeetingPlace(actor)) return bubble;
-      return { actor_id: actor.id, actor_name: bubble.actor_name, label: bubble.actor_name + "・会議席" };
+      return { actor_id: actor.id, actor_name: bubble.actor_name, label: "会議中" };
     }));
     cards.forEach((card) => {
       const status = card.querySelector(".resident-status");
