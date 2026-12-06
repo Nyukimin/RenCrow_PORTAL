@@ -490,6 +490,11 @@ function testHeartbeatBubblePlacementStaysInsideViewportAtEdges() {
   const sandbox = {};
   vm.runInNewContext(`${helpers}\n${placement}\nresult = [\n  heartbeatBubblePlacement({ x: 2, y: 9 }, { width: 104, height: 32 }, { width: 300, height: 180 }, 20),\n  heartbeatBubblePlacement({ x: 299, y: 100 }, { width: 104, height: 32 }, { width: 300, height: 180 }, 0),\n];`, sandbox);
   const placements = JSON.parse(JSON.stringify(sandbox.result));
+  const obstacle = { left:100, right:160, top:95, bottom:160 };
+  const clear = sandbox.clearBubblePlacement({x:130, y:170}, {width:80, height:30},
+    {width:320, height:230}, [obstacle]).rect;
+  assert.ok(clear.right <= obstacle.left || clear.left >= obstacle.right ||
+    clear.bottom <= obstacle.top || clear.top >= obstacle.bottom, "a bubble must leave the seated sprite visible");
   assert.deepEqual(placements[0], {
     left: 58,
     top: 9,

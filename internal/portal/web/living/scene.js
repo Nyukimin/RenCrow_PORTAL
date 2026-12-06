@@ -59,6 +59,31 @@
     return { left: left, top: top, placement: placement, arrowOffset: arrowOffset, stem: stem, rect: rect };
   }
 
+  function clearBubblePlacement(anchor, size, bounds, occupied) {
+    const first = heartbeatBubblePlacement(anchor, size, bounds, 0);
+    const overlaps = rect => occupied.some(other => rect.left < other.right + 4 && rect.right > other.left - 4 &&
+      rect.top < other.bottom + 4 && rect.bottom > other.top - 4);
+    if (!overlaps(first.rect)) return first;
+    // Try the nearest open space beside or above an obstacle.
+    const xs = [anchor.x], lifts = [0];
+    for (const rect of occupied) {
+      xs.push(rect.left - 4 - size.width / 2, rect.right + 4 + size.width / 2);
+      lifts.push(Math.max(0, anchor.y - 8 - rect.top + 4));
+    }
+    let best = first, distance = Infinity;
+    for (const lift of lifts) {
+      for (const x of xs) {
+        const candidate = heartbeatBubblePlacement({ x, y:anchor.y }, size, bounds, lift);
+        const score = Math.hypot(candidate.left - anchor.x, lift);
+        if (score >= distance || overlaps(candidate.rect)) continue;
+        candidate.arrowOffset = clamp(anchor.x - candidate.left, 8 - size.width / 2, size.width / 2 - 8);
+        best = candidate;
+        distance = score;
+      }
+    }
+    return best;
+  }
+
   function smooth(value) {
     var t = clamp(value, 0, 1);
     return t * t * (3 - 2 * t);
@@ -1083,17 +1108,23 @@
       register("dining-window-north", "Seat.009_v4", -Math.PI / 2);
       register("dining-window-south", "Seat.011_v4", -Math.PI / 2);
       bounds("Round table top_v4").getCenter(meetingTableCenter);
-      for (const [meetingID, restID, mesh] of [
-        ["meeting-sofa-left", "sofa-left", "Main seat cushion_v4"],
-        ["meeting-sofa-center", "sofa", "Main seat cushion.001_v4"],
-        ["meeting-sofa-right", "sofa-guest", "Main seat cushion.002_v4"],
-        ["meeting-chaise", "sofa-chaise", "Chaise seat_v4"],
+      for (const [meetingID, restID, mesh, backEdge] of [
+        ["meeting-sofa-left", "sofa-left", "Main seat cushion_v4", "Soft cushion.001_v4"],
+        ["meeting-sofa-center", "sofa", "Main seat cushion.001_v4", "Soft cushion.002_v4"],
+        ["meeting-sofa-right", "sofa-guest", "Main seat cushion.002_v4", "Soft cushion.003_v4"],
+        ["meeting-chaise", "sofa-chaise", "Chaise seat_v4", "Main seat cushion.002_v4"],
         ["meeting-stool", "sofa-stool", "ART_Living_knitted_pouf_0"]
       ]) {
         const surface = bounds(mesh);
         const center = surface.getCenter(new THREE.Vector3());
-        const heading = Math.atan2(meetingTableCenter.x - center.x, meetingTableCenter.z - center.z);
         const radius = Math.hypot(surface.max.x - center.x, surface.max.z - center.z);
+        // Center the hips on the usable pad between the back pillow and front seam.
+        // The rear portion of the chaise is shared with the adjacent right cushion.
+        if (backEdge) {
+          const backZ = Math.max(surface.min.z, bounds(backEdge).max.z);
+          if (backZ < surface.max.z) center.z = (backZ + surface.max.z) / 2;
+        }
+        const heading = Math.atan2(meetingTableCenter.x - center.x, meetingTableCenter.z - center.z);
         const seat = { x:center.x, y:surface.max.y, z:center.z, heading, radius };
         seats.set(meetingID, seat);
         seats.set(restID, restID === "sofa" || restID === "sofa-guest" ? { ...seat, heading:0 } : seat);
@@ -2171,6 +2202,27 @@
         return;
       }
       var candidates = [];
+      var occupied = [];
+      var seatedBounds = new Map();
+      if (worldHomeMode && worldHomeTimeline) {
+        for (const resident of worldResidents) {
+          if (!resident.group.visible || !resident.mesh) continue;
+          const seatID = worldHomeTimeline.sample(resident.id, currentTime())?.actor.seat_id;
+          if (!seats.get(seatID)?.radius) continue;
+          const rect = { left:Infinity, right:-Infinity, top:Infinity, bottom:-Infinity };
+          for (const x of [-.5, .5]) {
+            for (const y of [-SPRITE_FOOT_INSET, 1 - SPRITE_FOOT_INSET]) {
+              const pt = screenPoint(resident.mesh.localToWorld(new THREE.Vector3(x, y, 0)));
+              rect.left = Math.min(rect.left, pt.x);
+              rect.right = Math.max(rect.right, pt.x);
+              rect.top = Math.min(rect.top, pt.y);
+              rect.bottom = Math.max(rect.bottom, pt.y);
+            }
+          }
+          occupied.push(rect);
+          seatedBounds.set(resident.id, rect);
+        }
+      }
       heartbeatBubbleNodes.forEach(function (bubble, id) {
         var resident = residentsById.get(id);
         if (!heartbeatBubbleContent.has(id) || !resident || !resident.group.visible || !resident.mesh || resident.mesh.material.opacity < 0.5) {
@@ -2182,6 +2234,11 @@
         anchor.project(camera);
         var left = (anchor.x + 1) * bounds.width / 2;
         var top = (1 - anchor.y) * bounds.height / 2;
+        var seated = seatedBounds.get(id);
+        if (seated) {
+          left = (seated.left + seated.right) / 2;
+          top = seated.top;
+        }
         if (anchor.z < -1 || anchor.z > 1 || left < 0 || left > bounds.width || top < 0 || top > bounds.height) {
           bubble.root.hidden = true;
           return;
@@ -2189,54 +2246,17 @@
         bubble.root.hidden = false;
         var width = bubble.root.offsetWidth || 104;
         var height = bubble.root.offsetHeight || 28;
-        var horizontalPlacement = heartbeatBubblePlacement({ x: left, y: top }, { width: width, height: height }, bounds, 0);
-        candidates.push({
-          bubble: bubble,
-          anchorLeft: left,
-          left: horizontalPlacement.left,
-          top: top,
-          width: width,
-          height: height
-        });
+        candidates.push({ bubble, left, top, width, height });
       });
       candidates.sort(function (a, b) { return a.top - b.top || a.left - b.left; });
-      var placed = [];
       candidates.forEach(function (candidate) {
-        var top = candidate.top;
-        var lift = 0;
-        var tries = 0;
-        function overlapsPlaced() {
-          var box = { left: candidate.left - candidate.width / 2, top: top - candidate.height - 8, right: candidate.left + candidate.width / 2, bottom: top - 8 };
-          return placed.some(function (other) {
-            return box.left < other.right + 3 && box.right > other.left - 3 && box.top < other.bottom + 3 && box.bottom > other.top - 3;
-          });
-        }
-        while (overlapsPlaced() && tries < 4 && top - candidate.height - 8 > 4) {
-          top -= candidate.height + 4;
-          lift += candidate.height + 4;
-          tries += 1;
-        }
-        if (overlapsPlaced()) {
-          top = candidate.top;
-          lift = 0;
-        }
-        var placement = heartbeatBubblePlacement(
-          { x: candidate.anchorLeft, y: top + lift },
-          { width: candidate.width, height: candidate.height },
-          bounds,
-          lift
-        );
+        var placement = clearBubblePlacement({ x:candidate.left, y:candidate.top }, candidate, bounds, occupied);
         candidate.bubble.root.style.left = placement.left + "px";
         candidate.bubble.root.style.top = placement.top + "px";
         candidate.bubble.root.dataset.placement = placement.placement;
         candidate.bubble.root.style.setProperty("--scene-heartbeat-bubble-stem", placement.stem + "px");
         candidate.bubble.root.style.setProperty("--scene-heartbeat-bubble-arrow-offset", placement.arrowOffset + "px");
-        placed.push({
-          left: placement.rect.left,
-          right: placement.rect.right,
-          top: placement.rect.top,
-          bottom: placement.rect.bottom
-        });
+        occupied.push(placement.rect);
       });
     }
 
