@@ -25,7 +25,8 @@ function worldHomePollHarness(fetcher) {
   const timers = [];
   const freshness = [];
   const statuses = [];
-  const retained = { state_seq: 17 };
+  const retained = { state_seq: 17, actors: [{ id: "mio", room_id: "living", seat_id: "meeting-mio" }] };
+  const displayedBubbles = [];
   const sandbox = {
     worldHomeLive: true,
     worldHomeRequestVersion: 3,
@@ -37,8 +38,12 @@ function worldHomePollHarness(fetcher) {
     scene: {
       worldHomeReady() { return true; },
       setWorldHomeSnapshotFresh(value) { freshness.push(value); },
+      setHeartbeatBubbles(items) { displayedBubbles.push(items); },
     },
     callScene(method, ...args) { return sandbox.scene[method]?.(...args); },
+    worldHome: { residentDisplaySnapshot(snapshot) { return snapshot; } },
+    heartbeatBubbles: [],
+    worldHeartbeatBubbleItems(snapshot) { return snapshot.actors?.filter(actor => actor.seat_id === `meeting-${actor.id}`).map(actor => ({ actor_id: actor.id, label: "会議中" })) || []; },
     fetch: fetcher,
     showWorldHomeSnapshot(snapshot) {
       sandbox.worldHomeLatest = snapshot;
@@ -59,7 +64,7 @@ function worldHomePollHarness(fetcher) {
   };
   const poll = extract(livingSource, "  function scheduleWorldHomePoll(version) {", "\n  function setWorldHomeLive(enabled)");
   vm.runInNewContext(poll, sandbox);
-  return { sandbox, timers, freshness, statuses, retained };
+  return { sandbox, timers, freshness, statuses, retained, displayedBubbles };
 }
 
 function testPortalShellMatchesHouseReference() {
@@ -127,8 +132,8 @@ function testCanonicalActivityLabelAndWORLDProjectionAreCurated() {
   }
 }
 
-test("meeting bubbles outlive heartbeat rows only while fresh WORLD meeting seats remain", () => {
-  const helper = extract(livingSource, "  function worldHeartbeatBubbleItems(accepted, meetingPresenceFresh) {", "\n  function showWorldHomeSnapshot");
+test("meeting bubbles persist from the retained WORLD snapshot after heartbeat expiry", () => {
+  const helper = extract(livingSource, "  function worldHeartbeatBubbleItems(accepted) {", "\n  function showWorldHomeSnapshot");
   const residents = ["mio", "shiro", "kuro", "midori"].map((id) => ({ id, room_id: "living", seat_id: `meeting-${id}` }));
   residents[1].current_activity = { kind: "hobby", label: "読書中", phase: "active", revision: 1 };
   const accepted = { actors: residents.concat([{ id: "aka", room_id: "living", current_activity: { label: "作業中" } }]) };
@@ -136,20 +141,48 @@ test("meeting bubbles outlive heartbeat rows only while fresh WORLD meeting seat
     { actor_id: "shiro", actor_name: "Shiro", label: "起床中" },
     { actor_id: "aka", actor_name: "Aka", label: "作業中" },
   ];
-  const meetingPresenceActors = (snapshot, fresh) => fresh
-    ? snapshot.actors.filter(actor => actor.seat_id === `meeting-${actor.id}` && !actor.active_kind)
-    : [];
+  const meetingPresenceActors = (snapshot) => snapshot.actors.filter(actor => actor.seat_id === `meeting-${actor.id}` && !actor.active_kind);
   const sandbox = { heartbeatBubbles: bubbles, worldHome: { meetingPresenceActors }, names: new Map() };
   vm.runInNewContext(helper, sandbox);
-  const freshLabels = sandbox.worldHeartbeatBubbleItems(accepted, true);
+  assert.deepEqual(sandbox.worldHeartbeatBubbleItems({ actors: [] }), [], "before the first accepted WORLD read no meeting attendance is inferred");
+  const freshLabels = sandbox.worldHeartbeatBubbleItems(accepted);
   assert.deepEqual(freshLabels.filter(item => item.label === "会議中").map(item => item.actor_id), ["shiro", "mio", "kuro", "midori"]);
   assert.equal(freshLabels.find(item => item.actor_id === "aka").label, "作業中", "non-meeting awake labels keep their heartbeat behavior");
-  assert.deepEqual(sandbox.worldHeartbeatBubbleItems(accepted, false).map(item => item.actor_id), ["shiro", "aka"],
-    "stale WORLD data does not add meeting labels or fabricate presence");
+  assert.deepEqual(sandbox.worldHeartbeatBubbleItems(accepted).filter(item => item.label === "会議中").map(item => item.actor_id), ["shiro", "mio", "kuro", "midori"],
+    "an accepted WORLD snapshot remains the display source after the freshness window expires");
   sandbox.heartbeatBubbles = [];
-  assert.deepEqual(sandbox.worldHeartbeatBubbleItems(accepted, true).map(item => item.label), ["会議中", "会議中", "会議中", "会議中"],
+  assert.deepEqual(sandbox.worldHeartbeatBubbleItems(accepted).map(item => item.label), ["会議中", "会議中", "会議中", "会議中"],
     "canonical WORLD seats remain visible without heartbeat rows");
-  assert.deepEqual(sandbox.worldHeartbeatBubbleItems({ actors: [] }, true), [], "a terminal snapshot clears meeting bubbles");
+  const released = { actors: residents.map((actor, index) => index === 0 ? { ...actor, seat_id: "sofa" } : { ...actor, active_kind: "move" }) };
+  assert.deepEqual(sandbox.worldHeartbeatBubbleItems(released), [], "a newly received WORLD seat release removes the meeting labels");
+  assert.equal(sandbox.worldHeartbeatBubbleItems(accepted).length, 4, "a subsequent accepted read of the occupied seats restores them");
+  assert.deepEqual(sandbox.worldHeartbeatBubbleItems({ actors: [] }), [], "a newly accepted terminal snapshot clears meeting bubbles");
+});
+
+test("clearing heartbeat rows preserves accepted WORLD meeting bubbles and preview remains heartbeat-based", () => {
+  const clear = extract(livingSource, "  function clearHeartbeatBubbles() {", "\n  function stopLivingHeartbeat");
+  for (const worldHomeLive of [true, false]) {
+    let rendered = false;
+    const sceneCalls = [];
+    const sandbox = {
+      heartbeatBubbles: [{ actor_id: "mio", label: "作業中" }],
+      worldHomeLive,
+      renderWorldResidents() { rendered = true; sceneCalls.push([{ actor_id: "mio", label: "会議中" }]); },
+      callScene(method, ...args) { sceneCalls.push([method, ...args]); },
+    };
+    vm.runInNewContext(clear, sandbox);
+    sandbox.clearHeartbeatBubbles();
+    assert.deepEqual(JSON.parse(JSON.stringify(sandbox.heartbeatBubbles)), []);
+    if (worldHomeLive) {
+      assert.equal(rendered, true);
+      assert.equal(sceneCalls.length, 1, "live clear routes through retained WORLD projection only");
+      assert.equal(sceneCalls[0][0].label, "会議中");
+    } else {
+      assert.equal(rendered, false);
+      assert.equal(sceneCalls.length, 1);
+      assert.equal(sceneCalls[0][0], "setHeartbeatBubbles");
+    }
+  }
 });
 
 function testHouseSceneUsesViewportAndResponsiveFullFrame() {
@@ -642,6 +675,9 @@ test("WORLD fetch failure clears only activity freshness and a later successful 
   await harness.sandbox.pollWorldHome(3);
   assert.deepEqual(harness.freshness, [false], "failed WORLD fetch disables the activity overlay");
   assert.equal(harness.sandbox.worldHomeLatest, harness.retained, "the last displayed snapshot remains retained");
+  assert.deepEqual(harness.displayedBubbles, [[{ actor_id: "mio", label: "会議中" }]], "WORLD fetch failure republishes the retained meeting seat");
+  assert.equal(harness.statuses.at(-1).unavailable, true);
+  assert.match(harness.statuses.at(-1).message, /接続不可/, "the stale retained view remains visibly marked unavailable");
 
   const recovered = { state_seq: 18 };
   harness.sandbox.fetch = async () => ({ ok: true, async json() { return recovered; } });
@@ -665,6 +701,7 @@ test("WORLD fetch timeout aborts the GET and clears only activity freshness", as
   assert.equal(requestSignal.aborted, true, "timed-out request is aborted");
   assert.deepEqual(harness.freshness, [false]);
   assert.equal(harness.sandbox.worldHomeLatest, harness.retained, "timeout preserves the last displayed snapshot");
+  assert.deepEqual(harness.displayedBubbles, [[{ actor_id: "mio", label: "会議中" }]], "WORLD timeout keeps the last accepted meeting display");
 });
 
 console.log("PORTAL HOUSE shell, camera navigation, JST clock, BOARD link and roof cleanup passed");

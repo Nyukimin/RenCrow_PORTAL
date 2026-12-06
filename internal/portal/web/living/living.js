@@ -187,7 +187,10 @@
 
   function clearHeartbeatBubbles() {
     heartbeatBubbles = [];
-    if (worldHomeLive) renderWorldResidents();
+    if (worldHomeLive) {
+      renderWorldResidents();
+      return;
+    }
     callScene("setHeartbeatBubbles", heartbeatBubbles);
   }
 
@@ -524,9 +527,7 @@
     const accepted = worldHome.residentDisplaySnapshot(worldHomeLatest, heartbeatBubbles, new Date().toISOString());
     if (!scene.setWorldHomeSnapshot(accepted, worldHomeReceivedAt)) throw new Error("HOUSE resident display unavailable");
     if (!worldHomeFresh) scene.setWorldHomeSnapshotFresh(false);
-    const receivedAtIsFresh = worldHomeFresh && Number.isFinite(worldHomeReceivedAt) &&
-      performance.now() - worldHomeReceivedAt < worldHome.snapshotFreshnessMs;
-    callScene("setHeartbeatBubbles", worldHeartbeatBubbleItems(accepted, receivedAtIsFresh));
+    callScene("setHeartbeatBubbles", worldHeartbeatBubbleItems(accepted));
     const actors = new Map(accepted.actors.map((actor) => [actor.id, actor]));
     cards.forEach((card) => {
       const status = card.querySelector(".resident-status");
@@ -535,10 +536,10 @@
     });
   }
 
-  function worldHeartbeatBubbleItems(accepted, meetingPresenceFresh) {
+  function worldHeartbeatBubbleItems(accepted) {
     const awake = new Set(accepted.actors.filter(actor => actor.current_activity).map(actor => actor.id));
     const actors = new Map(accepted.actors.map((actor) => [actor.id, actor]));
-    const meetingActors = new Map(worldHome.meetingPresenceActors(accepted, meetingPresenceFresh).map(actor => [actor.id, actor]));
+    const meetingActors = new Map(worldHome.meetingPresenceActors(accepted).map(actor => [actor.id, actor]));
     const bubbles = heartbeatBubbles.filter(bubble => awake.has(bubble.actor_id)).map(bubble => {
       const actor = actors.get(bubble.actor_id);
       if (!meetingActors.has(actor.id)) return bubble;
@@ -612,7 +613,7 @@
       callScene("setWorldHomeSnapshotFresh", false);
       if (worldHomeLatest && typeof worldHome !== "undefined" && typeof worldHeartbeatBubbleItems === "function") {
         const accepted = worldHome.residentDisplaySnapshot(worldHomeLatest, heartbeatBubbles, new Date().toISOString());
-        callScene("setHeartbeatBubbles", worldHeartbeatBubbleItems(accepted, false));
+        callScene("setHeartbeatBubbles", worldHeartbeatBubbleItems(accepted));
       }
       setWorldHomeStatus(worldHomeLatest ? "接続不可 · 最終受信状態を保持" : "接続不可 · 自室で待機", true);
       if (!worldHomeLatest) {

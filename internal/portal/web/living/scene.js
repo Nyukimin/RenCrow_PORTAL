@@ -483,6 +483,7 @@
     var worldHomeMode = false;
     var worldHomeTimeline = global.houseWorldHome ? global.houseWorldHome.createTimeline() : null;
     var worldHomeSnapshotCurrent = false;
+    var worldHomeSnapshotReceived = false;
     var houseAssetVerified = false;
     var selectedId = null;
     var pointerStart = null;
@@ -2044,8 +2045,7 @@
           resident.group.visible = floorState.visible && opacity > 0.001 && Boolean(resident.mesh);
           if (resident.mesh) {
             var material = resident.mesh.material;
-            var depthTest = !meetingSpriteRendersAboveFurniture(actor,
-              worldHomeSnapshotCurrent && worldHomeTimeline.isFresh(currentTime()));
+            var depthTest = !meetingSpriteRendersAboveFurniture(actor, worldHomeSnapshotReceived);
             if (material.depthTest !== depthTest) {
               material.depthTest = depthTest;
               material.needsUpdate = true;
@@ -2504,6 +2504,7 @@
       if (enabled === worldHomeMode) return true;
       worldHomeMode = enabled;
       worldHomeSnapshotCurrent = false;
+      worldHomeSnapshotReceived = false;
       if (enabled) {
         if (demonstration) stopMotionPreview();
         worldHomeTimeline = global.houseWorldHome ? global.houseWorldHome.createTimeline() : null;
@@ -2529,6 +2530,7 @@
       } catch (error) {
         return false;
       }
+      worldHomeSnapshotReceived = true;
       if (!hobbyCatalog) loadHobbyCatalog();
       worldHomeSnapshotCurrent = worldHomeTimeline.isFresh(currentTime());
       updateResidentWorldPositions();

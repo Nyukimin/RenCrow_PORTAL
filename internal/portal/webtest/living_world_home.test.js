@@ -747,12 +747,29 @@ test("heartbeat seat activity is cleared when the next response ends the activit
   assert.equal(hideCalls, 0, "replacing heartbeat rows never transiently hides all bubbles");
 });
 
-test("fresh meeting sprites render above foreground furniture, stale and terminal actors do not", () => {
+test("retained meeting sprites stay above foreground furniture until seat release or preview", () => {
   const actor = { id: "kuro", room_id: "living", seat_id: "meeting-kuro" };
-  assert.equal(scene.meetingSpriteRendersAboveFurniture(actor, true), true, "fresh accepted meeting presence remains visible past foreground geometry");
-  assert.equal(scene.meetingSpriteRendersAboveFurniture(actor, false), false, "stale world state cannot use the meeting visibility override");
+  assert.equal(scene.meetingSpriteRendersAboveFurniture(actor, true), true, "accepted meeting presence remains visible past foreground geometry");
+  assert.equal(scene.meetingSpriteRendersAboveFurniture(actor, false), false, "no accepted snapshot cannot use the meeting visibility override");
   assert.equal(scene.meetingSpriteRendersAboveFurniture({ ...actor, active_kind: "move" }, true), false, "an active terminal or moving action is not a seated attendee");
   assert.equal(scene.meetingSpriteRendersAboveFurniture({ ...actor, seat_id: "meeting-midori" }, true), false, "another resident's seat is rejected");
+
+  const freshnessSetter = sourceBetween("    function setWorldHomeSnapshotFresh(value) {", "    function worldHomeReady() {");
+  const freshnessState = { worldHomeMode: true, worldHomeTimeline: { isFresh: () => false }, worldHomeSnapshotCurrent: true,
+    worldHomeSnapshotReceived: true, updateResidentWorldPositions() {} };
+  vm.runInNewContext(`${freshnessSetter}\nsetWorldHomeSnapshotFresh(false);`, freshnessState);
+  assert.equal(freshnessState.worldHomeSnapshotReceived, true, "freshness expiry keeps the last accepted seat marker");
+
+  const modeSetter = sourceBetween("    function setWorldHomeMode(value) {", "\n    function setWorldHomeSnapshot(");
+  const resident = { mesh: { material: { depthTest: false, needsUpdate: false } } };
+  const modeState = {
+    worldHomeMode: true, worldHomeSnapshotCurrent: false, worldHomeSnapshotReceived: true, demonstration: null,
+    residents: [resident], worldResidents: [], clearWorldHobby() {}, global: { houseWorldHome: { createTimeline: () => ({}) } },
+    updateResidentWorldPositions() {}, refreshMarkers() {},
+  };
+  vm.runInNewContext(`${modeSetter}\nsetWorldHomeMode(false);`, modeState);
+  assert.equal(modeState.worldHomeSnapshotReceived, false, "switching back to preview drops live WORLD meeting presence");
+  assert.equal(resident.mesh.material.depthTest, true, "preview restores normal furniture occlusion");
 });
 
 test("heartbeat activity chooses read, tea, and talk poses without mutating WORLD seat_action", () => {
@@ -846,19 +863,24 @@ test("a confirmed meeting place keeps its WORLD position during idle and reading
   assert.equal(other.actors.find(a => a.id === "mio").seat_id, undefined);
 });
 
-test("meeting bubbles are grounded only in fresh accepted WORLD meeting seats", () => {
+test("meeting bubbles use the retained accepted WORLD meeting seats", () => {
   const occupants = worldHome.residentIds.slice(0, 4).map((id, index) => ({
     id, room_id: "living", seat_id: `meeting-${id}`, position: [index, 0.21, 4.4],
   }));
   const accepted = worldHome.validateSnapshot(snapshot(occupants));
-  assert.deepEqual(worldHome.meetingPresenceActors(accepted, true).map(actor => actor.id), occupants.map(actor => actor.id));
-  assert.deepEqual(worldHome.meetingPresenceActors(accepted, false), [], "stale snapshots do not assert current attendance");
+  assert.deepEqual(worldHome.meetingPresenceActors(accepted).map(actor => actor.id), occupants.map(actor => actor.id));
+  assert.deepEqual(worldHome.meetingPresenceActors(null), [], "no accepted WORLD snapshot does not assert attendance");
+  const timeline = worldHome.createTimeline([]);
+  timeline.accept(accepted, 100, 100);
+  assert.equal(timeline.isFresh(5100), false, "the display freshness window expires");
+  assert.deepEqual(worldHome.meetingPresenceActors(timeline.snapshot()).map(actor => actor.id), occupants.map(actor => actor.id),
+    "expiry marks the data stale but does not erase the accepted display snapshot");
 
   const terminal = worldHome.validateSnapshot(snapshot(occupants.map((actor, index) => index === 0
     ? { ...actor, seat_id: "sofa" }
     : { ...actor, active_kind: "move" })));
-  assert.deepEqual(worldHome.meetingPresenceActors(terminal, true), [], "wrong or active seats are not meeting presence");
-  assert.deepEqual(worldHome.meetingPresenceActors(worldHome.validateSnapshot(snapshot([])), true), [], "a terminal snapshot with no seats clears meeting presence");
+  assert.deepEqual(worldHome.meetingPresenceActors(terminal), [], "wrong or active seats are not meeting presence");
+  assert.deepEqual(worldHome.meetingPresenceActors(worldHome.validateSnapshot(snapshot([]))), [], "a terminal snapshot with no seats clears meeting presence");
 });
 
 test("active readers occupy distinct shared seats and release them on task changes", () => {
