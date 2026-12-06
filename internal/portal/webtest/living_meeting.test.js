@@ -249,6 +249,7 @@ test("only a visible four-seat rendered report can trigger bounded idempotent ac
     renderedSeatAckTarget: null, renderedSeatAckSignature: "", renderedSeatAckAttempts: 0,
     renderedSeatAckInFlight: false, renderedSeatAckConfirmed: false, renderedSeatAckTimer: null,
     renderedSeatAckController: null, renderedSeatAckGeneration: 0, renderedSeatAckEvidence: [], renderedSeatAckEvidenceAt: 0,
+    renderedSeatAckNextAttemptAt: 0,
     fetch: async (_url, options) => {
       requests.push(options.body);
       const status = statuses.shift();
@@ -267,23 +268,33 @@ test("only a visible four-seat rendered report can trigger bounded idempotent ac
     actor_id, slot_id, sprite_visible: true, bubble_visible: true, bubble_label: "会議中",
   }));
   const laggingKuro = reports.map(report => report.actor_id === "kuro" ? { ...report, sprite_visible: false } : report);
+  context.document.visibilityState = "hidden";
+  context.report(reports);
+  context.document.visibilityState = "visible";
   context.report(laggingKuro);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests.length, 0, "GET metadata and three visible seats cannot acknowledge while Kuro lags");
 
   context.report(reports);
   await new Promise(resolve => setImmediate(resolve));
+  const staleRetry = timers.shift();
+  now += 1001;
+  staleRetry.fn();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 1, "a retry timer cannot reuse stale seat-render evidence");
+  context.report(reports);
+  await new Promise(resolve => setImmediate(resolve));
   while (timers.length) {
     const timer = timers.shift();
     now += timer.delay;
-    context.report(reports);
     timer.fn();
+    context.report(reports);
     await new Promise(resolve => setImmediate(resolve));
   }
   assert.equal(requests.length, 7, "a slow gathering remains retryable beyond the initial retry window");
   assert.ok(requests.every(body => body === requests[0]), "every retry reuses the exact idempotent acknowledgement payload");
   assert.deepEqual(JSON.parse(requests[0]), {
-    action: "confirm_living_seated", occurrence_id: "book-occurrence", seats: target.seats,
+    action: "confirm_living_seated", occurrence_id: "book-occurrence", seats: JSON.parse(JSON.stringify(target.seats)),
   });
   assert.equal(context.renderedSeatAckConfirmed, true);
   context.report(reports);

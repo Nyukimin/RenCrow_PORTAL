@@ -802,6 +802,58 @@ test("retained meeting sprites stay above foreground furniture until seat releas
   assert.equal(resident.mesh.material.depthTest, true, "preview restores normal furniture occlusion");
 });
 
+test("rendered acknowledgement evidence requires the assigned visible sprite and bubble", () => {
+  sceneContext.houseWorldHome = worldHome;
+  const actor = { id: "kuro", room_id: "living", seat_id: "meeting-sofa-right" };
+  const resident = { renderedSeatID: actor.seat_id, group: { visible: true }, mesh: { visible: true, material: { opacity: 0.9 } } };
+  const bubble = {
+    root: { hidden: false, offsetWidth: 120, offsetHeight: 32, getBoundingClientRect() { return { width: 120, height: 32 }; } },
+    label: { textContent: "会議中" }, title: { hidden: true, textContent: "" },
+  };
+  assert.equal(scene.renderedLivingMeetingSeatEvidence(actor, resident, bubble).actor_id, "kuro");
+  assert.equal(scene.renderedLivingMeetingSeatEvidence(actor, { ...resident, renderedSeatID: "meeting-sofa-left" }, bubble), null,
+    "another physical seat cannot count as the assigned rendering");
+  assert.equal(scene.renderedLivingMeetingSeatEvidence(actor, { ...resident, group: { visible: false } }, bubble), null,
+    "a hidden actor cannot acknowledge seating");
+  assert.equal(scene.renderedLivingMeetingSeatEvidence(actor, resident, { ...bubble, label: { textContent: "読書中" } }), null,
+    "an unrelated bubble cannot acknowledge a meeting seat");
+  delete sceneContext.houseWorldHome;
+});
+
+test("scene reports acknowledgement evidence only after a fresh visible LIVING render", () => {
+  const evidenceFunction = sourceBetween("  function renderedLivingMeetingSeatEvidence(", "\n  var heartbeatSeatActivityPoses");
+  const notificationFunction = sourceBetween("    function notifyRenderedLivingSeats() {", "\n    function setHeartbeatBubbles(");
+  const drawFunction = sourceBetween("    function draw(dt) {", "\n    function tick(now)");
+  assert.ok(drawFunction.indexOf("renderer.render(scene, camera)") < drawFunction.indexOf("notifyRenderedLivingSeats()"),
+    "seat evidence is emitted after the actual renderer frame completes");
+  const actor = { id: "mio", room_id: "living", seat_id: "meeting-sofa-left" };
+  const resident = { renderedSeatID: actor.seat_id, group: { visible: true }, mesh: { visible: true, material: { opacity: 0.9 } } };
+  const bubble = { root: { hidden: false, getBoundingClientRect() { return { width: 100, height: 30 }; } }, label: { textContent: "会議中" }, title: { hidden: true, textContent: "" } };
+  let reports = null;
+  const state = {
+    global: { houseWorldHome: worldHome, document: { visibilityState: "hidden" } },
+    RESIDENT_IDS: ["mio", "shiro", "kuro", "midori", "aka", "ao", "kin", "gin"],
+    renderedLivingSeatObserver(value) { reports = value; }, renderedLivingSeatActorIDs: new Set(["mio"]),
+    worldHomeMode: true, view: "living", worldHomeSnapshotReceived: true, worldHomeSnapshotCurrent: true,
+    worldHomeTimeline: { isFresh: () => true, snapshot: () => ({ actors: [actor] }) }, currentTime: () => 10,
+    residentsById: new Map([["mio", resident]]), heartbeatBubbleNodes: new Map([["mio", bubble]]),
+  };
+  vm.runInNewContext(`${evidenceFunction}\n${notificationFunction}\nnotifyRenderedLivingSeats();`, state);
+  assert.equal(reports, null, "hidden browser cannot report a seat even if its saved snapshot is valid");
+  state.global.document.visibilityState = "visible";
+  state.view = "house";
+  vm.runInNewContext(`${evidenceFunction}\n${notificationFunction}\nnotifyRenderedLivingSeats();`, state);
+  assert.equal(reports, null, "HOUSE preview cannot report an actual LIVING render");
+  state.view = "living";
+  state.worldHomeSnapshotCurrent = false;
+  vm.runInNewContext(`${evidenceFunction}\n${notificationFunction}\nnotifyRenderedLivingSeats();`, state);
+  assert.equal(reports, null, "stale WORLD state cannot report a completed seating frame");
+  state.worldHomeSnapshotCurrent = true;
+  vm.runInNewContext(`${evidenceFunction}\n${notificationFunction}\nnotifyRenderedLivingSeats();`, state);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].actor_id, "mio");
+});
+
 test("heartbeat activity chooses read, tea, and talk poses without mutating WORLD seat_action", () => {
   const measured = {
     ...pinnedSeatBounds(["Seat.006_v4", "Seat.008_v4", "Seat.009_v4", "Seat.011_v4", "Seat.010_v4", "Seat.007_v4"]),

@@ -149,6 +149,8 @@
     var rect = typeof bubble.root.getBoundingClientRect === "function" ? bubble.root.getBoundingClientRect() : null;
     if (rect && (!(rect.width > 0) || !(rect.height > 0))) return null;
     if (!rect && (!(bubble.root.offsetWidth > 0) || !(bubble.root.offsetHeight > 0))) return null;
+    var style = typeof global.getComputedStyle === "function" ? global.getComputedStyle(bubble.root) : null;
+    if (style && (style.display === "none" || style.visibility !== "visible" || Number(style.opacity) <= 0)) return null;
     return { actor_id: actor.id, slot_id: actor.seat_id, sprite_visible: true, bubble_visible: true, bubble_label: "会議中" };
   }
 

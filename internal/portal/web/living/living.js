@@ -123,6 +123,7 @@
   let renderedSeatAckGeneration = 0;
   let renderedSeatAckEvidence = [];
   let renderedSeatAckEvidenceAt = 0;
+  let renderedSeatAckNextAttemptAt = 0;
   let nextFormationCheck = 0;
   let formationRequest = null;
   let worldHomePollTimer = null;
@@ -609,6 +610,7 @@
     renderedSeatAckConfirmed = false;
     renderedSeatAckEvidence = [];
     renderedSeatAckEvidenceAt = 0;
+    renderedSeatAckNextAttemptAt = 0;
     renderedSeatAckGeneration += 1;
     if (renderedSeatAckTimer !== null) window.clearTimeout(renderedSeatAckTimer);
     renderedSeatAckTimer = null;
@@ -637,6 +639,7 @@
     renderedSeatAckEvidence = Array.isArray(reports) ? reports : [];
     renderedSeatAckEvidenceAt = performance.now();
     if (!renderedSeatAckTarget || renderedSeatAckConfirmed || renderedSeatAckInFlight || renderedSeatAckTimer !== null ||
+        performance.now() < renderedSeatAckNextAttemptAt ||
         !worldHomeLive || activeView !== "workplace" || document.visibilityState !== "visible" ||
         !renderedSeatReportsMatchTarget(renderedSeatAckEvidence, renderedSeatAckTarget)) return;
     void postRenderedLivingSeatAcknowledgement(renderedSeatAckGeneration);
@@ -644,6 +647,7 @@
 
   async function postRenderedLivingSeatAcknowledgement(generation) {
     if (generation !== renderedSeatAckGeneration || !renderedSeatAckTarget || renderedSeatAckConfirmed ||
+        performance.now() < renderedSeatAckNextAttemptAt ||
         !worldHomeLive || activeView !== "workplace" || document.visibilityState !== "visible" ||
         performance.now() - renderedSeatAckEvidenceAt > 1000 ||
         !renderedSeatReportsMatchTarget(renderedSeatAckEvidence, renderedSeatAckTarget)) return;
@@ -669,7 +673,7 @@
           retryable = true;
         }
       } else {
-        retryable = response.status === 409 || response.status >= 500;
+        retryable = true;
       }
     } catch {
       retryable = true;
@@ -681,9 +685,9 @@
     if (retryable && generation === renderedSeatAckGeneration && renderedSeatAckTarget &&
         worldHomeLive && activeView === "workplace" && document.visibilityState === "visible") {
       const delay = Math.min(500 * (2 ** (renderedSeatAckAttempts - 1)), 30000);
+      renderedSeatAckNextAttemptAt = performance.now() + delay;
       renderedSeatAckTimer = window.setTimeout(() => {
         renderedSeatAckTimer = null;
-        void postRenderedLivingSeatAcknowledgement(generation);
       }, delay);
     }
   }

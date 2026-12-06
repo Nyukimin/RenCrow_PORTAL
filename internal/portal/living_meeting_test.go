@@ -88,7 +88,9 @@ func TestLivingMeetingSeatAcknowledgementRequiresFourUniqueCanonicalAssignments(
 func TestLivingMeetingSeatAcknowledgementRelaysOnlyTheExplicitRequest(t *testing.T) {
 	var received livingMeetingSeatAcknowledgementRequest
 	var gotPath, gotClient, gotProfile string
+	coreCalls := 0
 	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		coreCalls++
 		gotPath, gotClient, gotProfile = r.URL.Path, r.Header.Get("X-RenCrow-Client"), r.Header.Get(interactionProfileHeader)
 		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
 			t.Errorf("decode CORE acknowledgement: %v", err)
@@ -105,6 +107,14 @@ func TestLivingMeetingSeatAcknowledgementRelaysOnlyTheExplicitRequest(t *testing
 		t.Fatal(err)
 	}
 	body := `{"action":"confirm_living_seated","occurrence_id":"book-1","seats":{"mio":"meeting-sofa-left","shiro":"meeting-sofa-center","kuro":"meeting-sofa-right","midori":"meeting-chaise"}}`
+	crossOrigin := httptest.NewRequest(http.MethodPost, "http://portal.example/api/living/meeting", strings.NewReader(body))
+	crossOrigin.Header.Set("Origin", "http://attacker.example")
+	crossOrigin.Header.Set("Content-Type", "application/json")
+	crossRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(crossRecorder, crossOrigin)
+	if crossRecorder.Code != http.StatusForbidden || coreCalls != 0 {
+		t.Fatalf("cross-origin acknowledgement status=%d CORE calls=%d", crossRecorder.Code, coreCalls)
+	}
 	request := httptest.NewRequest(http.MethodPost, "http://portal.example/api/living/meeting", strings.NewReader(body))
 	request.Header.Set("Origin", "http://portal.example")
 	request.Header.Set("Content-Type", "application/json")
@@ -114,7 +124,7 @@ func TestLivingMeetingSeatAcknowledgementRelaysOnlyTheExplicitRequest(t *testing
 	if recorder.Code != http.StatusAccepted || !strings.Contains(recorder.Body.String(), `"acknowledged":true`) {
 		t.Fatalf("acknowledgement status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
-	if gotPath != "/viewer/living/meeting" || gotClient != "RenCrow_PORTAL" || gotProfile != "portal-living" ||
+	if coreCalls != 1 || gotPath != "/viewer/living/meeting" || gotClient != "RenCrow_PORTAL" || gotProfile != "portal-living" ||
 		received.Action != "confirm_living_seated" || received.OccurrenceID != "book-1" || len(received.Seats) != 4 {
 		t.Fatalf("CORE acknowledgement request=%+v path=%q client=%q profile=%q", received, gotPath, gotClient, gotProfile)
 	}
