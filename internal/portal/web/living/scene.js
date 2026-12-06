@@ -98,6 +98,11 @@
       resident.mesh.visible && material && material.visible !== false && material.opacity >= 0.5);
   }
 
+  function meetingSpriteRendersAboveFurniture(actor, snapshotFresh) {
+    return Boolean(snapshotFresh && actor && RESIDENT_IDS.includes(actor.id) && actor.room_id === "living" &&
+      actor.seat_id === "meeting-" + actor.id && !actor.active_kind);
+  }
+
   var heartbeatSeatActivityPoses = {
     sofa_reading: { room: "living", seats: ["sofa", "sofa-guest"], action: "read" },
     sofa_chat: { room: "living", seats: ["sofa", "sofa-guest"], action: "talk" },
@@ -483,6 +488,7 @@
     var worldHomeMode = false;
     var worldHomeTimeline = global.houseWorldHome ? global.houseWorldHome.createTimeline() : null;
     var worldHomeSnapshotCurrent = false;
+    var worldHomeSnapshotReceived = false;
     var houseAssetVerified = false;
     var selectedId = null;
     var pointerStart = null;
@@ -2057,6 +2063,12 @@
           var opacity = floorState.opacity;
           resident.group.visible = floorState.visible && opacity > 0.001 && Boolean(resident.mesh);
           if (resident.mesh) {
+            var material = resident.mesh.material;
+            var depthTest = !meetingSpriteRendersAboveFurniture(actor, worldHomeSnapshotReceived);
+            if (material.depthTest !== depthTest) {
+              material.depthTest = depthTest;
+              material.needsUpdate = true;
+            }
             resident.mesh.position.set(0, 0, 0);
             resident.mesh.quaternion.copy(camera.quaternion);
             var seated = renderLivingSeat(resident, actor);
@@ -2194,7 +2206,6 @@
     function setHeartbeatBubbles(items) {
       heartbeatBubbleContent.clear();
       heartbeatSeatActivities.clear();
-      hideHeartbeatBubbles();
       if (!Array.isArray(items)) return;
       items.forEach(function (item) {
         if (!item || typeof item.actor_id !== "string" || !RESIDENT_IDS.includes(item.actor_id) || typeof item.label !== "string") return;
@@ -2512,11 +2523,17 @@
       if (enabled === worldHomeMode) return true;
       worldHomeMode = enabled;
       worldHomeSnapshotCurrent = false;
+      worldHomeSnapshotReceived = false;
       if (enabled) {
         if (demonstration) stopMotionPreview();
         worldHomeTimeline = global.houseWorldHome ? global.houseWorldHome.createTimeline() : null;
         residents.forEach(function (resident) { resident.group.visible = false; });
       } else {
+        residents.forEach(function (resident) {
+          if (!resident.mesh || resident.mesh.material.depthTest) return;
+          resident.mesh.material.depthTest = true;
+          resident.mesh.material.needsUpdate = true;
+        });
         worldResidents.forEach(clearWorldHobby);
         worldHomeTimeline = global.houseWorldHome ? global.houseWorldHome.createTimeline() : null;
         updateResidentWorldPositions();
@@ -2532,6 +2549,7 @@
       } catch (error) {
         return false;
       }
+      worldHomeSnapshotReceived = true;
       if (!hobbyCatalog) loadHobbyCatalog();
       worldHomeSnapshotCurrent = worldHomeTimeline.isFresh(currentTime());
       updateResidentWorldPositions();
@@ -2586,6 +2604,7 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       isResidentSpriteInteractive: isResidentSpriteInteractive,
+      meetingSpriteRendersAboveFurniture: meetingSpriteRendersAboveFurniture,
       atticWindowOccupied: atticWindowOccupied,
       floorStateFor: floorStateFor,
       floorOpacityFor: floorOpacityFor,
