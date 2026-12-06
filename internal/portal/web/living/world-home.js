@@ -184,6 +184,11 @@
     return actor && RESIDENT_IDS.includes(actor.id) && actor.room_id === "living" && actor.seat_id === "meeting-" + actor.id && !actor.active_kind;
   }
 
+  function meetingPresenceActors(snapshot, fresh) {
+    if (!fresh || !snapshot || !Array.isArray(snapshot.actors)) return [];
+    return snapshot.actors.filter(isMeetingPlace);
+  }
+
   function seatReaders(actors) {
     var occupied = new Set(actors.map(actor => actor.seat_id));
     var seats = Object.keys(readingSeats);
@@ -387,6 +392,7 @@
     residentDisplaySnapshot: residentDisplaySnapshot,
     createTimeline: createTimeline,
     isMeetingPlace: isMeetingPlace,
+    meetingPresenceActors: meetingPresenceActors,
     describeActor: describeActor,
     roomLabel: roomLabel
   });

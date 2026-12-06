@@ -524,18 +524,33 @@
     const accepted = worldHome.residentDisplaySnapshot(worldHomeLatest, heartbeatBubbles, new Date().toISOString());
     if (!scene.setWorldHomeSnapshot(accepted, worldHomeReceivedAt)) throw new Error("HOUSE resident display unavailable");
     if (!worldHomeFresh) scene.setWorldHomeSnapshotFresh(false);
-    const awake = new Set(accepted.actors.filter(actor => actor.current_activity).map(actor => actor.id));
+    const receivedAtIsFresh = worldHomeFresh && Number.isFinite(worldHomeReceivedAt) &&
+      performance.now() - worldHomeReceivedAt < worldHome.snapshotFreshnessMs;
+    callScene("setHeartbeatBubbles", worldHeartbeatBubbleItems(accepted, receivedAtIsFresh));
     const actors = new Map(accepted.actors.map((actor) => [actor.id, actor]));
-    callScene("setHeartbeatBubbles", heartbeatBubbles.filter(bubble => awake.has(bubble.actor_id)).map(bubble => {
-      const actor = actors.get(bubble.actor_id);
-      if (!worldHome.isMeetingPlace(actor)) return bubble;
-      return { actor_id: actor.id, actor_name: bubble.actor_name, label: "会議中" };
-    }));
     cards.forEach((card) => {
       const status = card.querySelector(".resident-status");
       const actor = actors.get(card.dataset.card);
       if (status) status.textContent = actor ? worldHome.describeActor(actor) : "WORLD 状態未取得";
     });
+  }
+
+  function worldHeartbeatBubbleItems(accepted, meetingPresenceFresh) {
+    const awake = new Set(accepted.actors.filter(actor => actor.current_activity).map(actor => actor.id));
+    const actors = new Map(accepted.actors.map((actor) => [actor.id, actor]));
+    const meetingActors = new Map(worldHome.meetingPresenceActors(accepted, meetingPresenceFresh).map(actor => [actor.id, actor]));
+    const bubbles = heartbeatBubbles.filter(bubble => awake.has(bubble.actor_id)).map(bubble => {
+      const actor = actors.get(bubble.actor_id);
+      if (!meetingActors.has(actor.id)) return bubble;
+      return { actor_id: actor.id, actor_name: bubble.actor_name, label: "会議中" };
+    });
+    const bubbleActors = new Set(bubbles.map(bubble => bubble.actor_id));
+    meetingActors.forEach((actor) => {
+      if (!bubbleActors.has(actor.id)) bubbles.push({
+        actor_id: actor.id, actor_name: names.get(actor.id) || actor.id, label: "会議中",
+      });
+    });
+    return bubbles;
   }
 
   function showWorldHomeSnapshot(snapshot) {
@@ -595,6 +610,10 @@
       console.warn("WORLD HOUSE snapshot unavailable", error);
       worldHomeFresh = false;
       callScene("setWorldHomeSnapshotFresh", false);
+      if (worldHomeLatest && typeof worldHome !== "undefined" && typeof worldHeartbeatBubbleItems === "function") {
+        const accepted = worldHome.residentDisplaySnapshot(worldHomeLatest, heartbeatBubbles, new Date().toISOString());
+        callScene("setHeartbeatBubbles", worldHeartbeatBubbleItems(accepted, false));
+      }
       setWorldHomeStatus(worldHomeLatest ? "接続不可 · 最終受信状態を保持" : "接続不可 · 自室で待機", true);
       if (!worldHomeLatest) {
         cards.forEach((card) => {
@@ -625,6 +644,7 @@
       worldHomeLatest = null;
       worldHomeFresh = false;
       worldHomeReceivedAt = undefined;
+      callScene("setHeartbeatBubbles", heartbeatBubbles);
       if (worldHomeObservedAt) worldHomeObservedAt.hidden = true;
       cards.forEach((card) => {
         const status = card.querySelector(".resident-status");

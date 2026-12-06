@@ -717,7 +717,8 @@ test("heartbeat seat activity is cleared when the next response ends the activit
   const heartbeatSeatActivityPoses = {
     sofa_reading: true, sofa_chat: true, dining_tea: true, dining_tea_chat: true,
   };
-  const bubble = { label: { textContent: "" }, title: { textContent: "", hidden: false }, root: { hidden: true, setAttribute() {} } };
+  let hideCalls = 0;
+  const bubble = { label: { textContent: "" }, title: { textContent: "", hidden: false }, root: { hidden: false, setAttribute() {} } };
   vm.runInNewContext(`${setter}\nsetHeartbeatBubbles([{ actor_id: "mio", label: "古いラベル", current_activity, ongoing_activity: "sofa_reading" }]);`, {
     current_activity: currentActivity,
     heartbeatSeatActivities,
@@ -726,10 +727,12 @@ test("heartbeat seat activity is cleared when the next response ends the activit
     heartbeatBubbleNodes: new Map([["mio", bubble]]),
     RESIDENT_IDS: ["mio"],
     global: { RenCrowCurrentActivity: { isValid: value => value === currentActivity } },
-    hideHeartbeatBubbles() {},
+    hideHeartbeatBubbles() { hideCalls += 1; bubble.root.hidden = true; },
   });
   assert.equal(heartbeatSeatActivities.get("mio"), "sofa_reading");
   assert.equal(bubble.label.textContent, currentActivity.label, "canonical activity label takes precedence in the scene bubble");
+  assert.equal(hideCalls, 0, "setting the next bubble contents does not flash-hide the current bubble");
+  assert.equal(bubble.root.hidden, false, "visible bubble stays visible until positions are refreshed");
 
   vm.runInNewContext(`${setter}\nsetHeartbeatBubbles([{ actor_id: "mio", label: "日課中" }]);`, {
     heartbeatSeatActivities,
@@ -738,9 +741,18 @@ test("heartbeat seat activity is cleared when the next response ends the activit
     heartbeatBubbleNodes: new Map([["mio", bubble]]),
     RESIDENT_IDS: ["mio"],
     global: { RenCrowCurrentActivity: { isValid: () => false } },
-    hideHeartbeatBubbles() {},
+    hideHeartbeatBubbles() { hideCalls += 1; bubble.root.hidden = true; },
   });
   assert.equal(heartbeatSeatActivities.has("mio"), false, "activity end clears the render-only pose immediately");
+  assert.equal(hideCalls, 0, "replacing heartbeat rows never transiently hides all bubbles");
+});
+
+test("fresh meeting sprites render above foreground furniture, stale and terminal actors do not", () => {
+  const actor = { id: "kuro", room_id: "living", seat_id: "meeting-kuro" };
+  assert.equal(scene.meetingSpriteRendersAboveFurniture(actor, true), true, "fresh accepted meeting presence remains visible past foreground geometry");
+  assert.equal(scene.meetingSpriteRendersAboveFurniture(actor, false), false, "stale world state cannot use the meeting visibility override");
+  assert.equal(scene.meetingSpriteRendersAboveFurniture({ ...actor, active_kind: "move" }, true), false, "an active terminal or moving action is not a seated attendee");
+  assert.equal(scene.meetingSpriteRendersAboveFurniture({ ...actor, seat_id: "meeting-midori" }, true), false, "another resident's seat is rejected");
 });
 
 test("heartbeat activity chooses read, tea, and talk poses without mutating WORLD seat_action", () => {
@@ -832,6 +844,21 @@ test("a confirmed meeting place keeps its WORLD position during idle and reading
   }
   const other = worldHome.validateSnapshot(snapshot({...mio, seat_id:"meeting-shiro"}));
   assert.equal(other.actors.find(a => a.id === "mio").seat_id, undefined);
+});
+
+test("meeting bubbles are grounded only in fresh accepted WORLD meeting seats", () => {
+  const occupants = worldHome.residentIds.slice(0, 4).map((id, index) => ({
+    id, room_id: "living", seat_id: `meeting-${id}`, position: [index, 0.21, 4.4],
+  }));
+  const accepted = worldHome.validateSnapshot(snapshot(occupants));
+  assert.deepEqual(worldHome.meetingPresenceActors(accepted, true).map(actor => actor.id), occupants.map(actor => actor.id));
+  assert.deepEqual(worldHome.meetingPresenceActors(accepted, false), [], "stale snapshots do not assert current attendance");
+
+  const terminal = worldHome.validateSnapshot(snapshot(occupants.map((actor, index) => index === 0
+    ? { ...actor, seat_id: "sofa" }
+    : { ...actor, active_kind: "move" })));
+  assert.deepEqual(worldHome.meetingPresenceActors(terminal, true), [], "wrong or active seats are not meeting presence");
+  assert.deepEqual(worldHome.meetingPresenceActors(worldHome.validateSnapshot(snapshot([])), true), [], "a terminal snapshot with no seats clears meeting presence");
 });
 
 test("active readers occupy distinct shared seats and release them on task changes", () => {

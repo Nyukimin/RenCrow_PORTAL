@@ -127,6 +127,31 @@ function testCanonicalActivityLabelAndWORLDProjectionAreCurated() {
   }
 }
 
+test("meeting bubbles outlive heartbeat rows only while fresh WORLD meeting seats remain", () => {
+  const helper = extract(livingSource, "  function worldHeartbeatBubbleItems(accepted, meetingPresenceFresh) {", "\n  function showWorldHomeSnapshot");
+  const residents = ["mio", "shiro", "kuro", "midori"].map((id) => ({ id, room_id: "living", seat_id: `meeting-${id}` }));
+  residents[1].current_activity = { kind: "hobby", label: "読書中", phase: "active", revision: 1 };
+  const accepted = { actors: residents.concat([{ id: "aka", room_id: "living", current_activity: { label: "作業中" } }]) };
+  const bubbles = [
+    { actor_id: "shiro", actor_name: "Shiro", label: "起床中" },
+    { actor_id: "aka", actor_name: "Aka", label: "作業中" },
+  ];
+  const meetingPresenceActors = (snapshot, fresh) => fresh
+    ? snapshot.actors.filter(actor => actor.seat_id === `meeting-${actor.id}` && !actor.active_kind)
+    : [];
+  const sandbox = { heartbeatBubbles: bubbles, worldHome: { meetingPresenceActors }, names: new Map() };
+  vm.runInNewContext(helper, sandbox);
+  const freshLabels = sandbox.worldHeartbeatBubbleItems(accepted, true);
+  assert.deepEqual(freshLabels.filter(item => item.label === "会議中").map(item => item.actor_id), ["shiro", "mio", "kuro", "midori"]);
+  assert.equal(freshLabels.find(item => item.actor_id === "aka").label, "作業中", "non-meeting awake labels keep their heartbeat behavior");
+  assert.deepEqual(sandbox.worldHeartbeatBubbleItems(accepted, false).map(item => item.actor_id), ["shiro", "aka"],
+    "stale WORLD data does not add meeting labels or fabricate presence");
+  sandbox.heartbeatBubbles = [];
+  assert.deepEqual(sandbox.worldHeartbeatBubbleItems(accepted, true).map(item => item.label), ["会議中", "会議中", "会議中", "会議中"],
+    "canonical WORLD seats remain visible without heartbeat rows");
+  assert.deepEqual(sandbox.worldHeartbeatBubbleItems({ actors: [] }, true), [], "a terminal snapshot clears meeting bubbles");
+});
+
 function testHouseSceneUsesViewportAndResponsiveFullFrame() {
   assert.match(css, /\.page-shell\.living\s*\{[^}]*height:\s*100dvh;[^}]*overflow:\s*hidden;/s);
   const viewportRule = css.match(/\.scene-viewport\s*\{([^}]*)\}/)?.[1] || "";
