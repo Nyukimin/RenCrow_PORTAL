@@ -6,9 +6,9 @@
     "dining-window-north", "dining-window-south"
   ]);
   var GUESTS = Object.freeze([
-    Object.freeze({ actorID: "dots-comm", asset: "seated-kit.webp", hip: [.48, .22] }),
-    Object.freeze({ actorID: "muse-comm", asset: "seated-muse.webp", hip: [.51, .23] }),
-    Object.freeze({ actorID: "grok-comm", asset: "seated-goro.webp", hip: [.55, .225] })
+    Object.freeze({ actorID: "dots-comm", asset: "seated-kit.webp", hip: [.55, .23] }),
+    Object.freeze({ actorID: "muse-comm", asset: "seated-muse.webp", hip: [.50, .22] }),
+    Object.freeze({ actorID: "grok-comm", asset: "seated-goro.webp", hip: [.53, .175] })
   ]);
 
   function occurrenceRandom(occurrenceID) {

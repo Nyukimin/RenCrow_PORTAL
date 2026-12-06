@@ -697,6 +697,32 @@ test("registers the four additional chairs at their measured HOUSE bounds with e
   assert.equal(seats.get("dining-guest").heading, Math.PI / 2, "existing aisle-side dining seat keeps its heading");
 });
 
+test("guest chairs face the sofa, then restore their dining heading and position", () => {
+  const seats = new Map([
+    ["dining-guest", { x:8, z:1, pulledX:7, heading:Math.PI / 2 }],
+    ["dining", { x:10, z:1, pulledX:11, heading:-Math.PI / 2 }],
+  ]);
+  const diningChairs = new Map([...seats.keys()].map(id => [id, new THREE.Group()]));
+  const context = { seats, diningChairs, demonstration:null, occupiedDiningSeats:new Set(),
+    meetingGuestSeats:new Set(), meetingGuestLayer:{ setMeetingGuests:guests => guests } };
+  vm.runInNewContext(sourceBetween("    function positionDiningChairs()", "    function registerSeats(nodes)"), context);
+  for (const id of seats.keys()) {
+    context.setMeetingGuests([{ seat_id:id }], []);
+    context.positionDiningChairs();
+    const group = diningChairs.get(id);
+    const seat = seats.get(id);
+    assert.equal(Math.sin(seat.heading + group.rotation.y), -1);
+    assert.equal(group.position.x, seat.pulledX);
+    context.setMeetingGuests([], [id]); // A resident takes the same chair.
+    context.positionDiningChairs();
+    assert.equal(group.rotation.y, 0);
+    assert.equal(group.position.x, seat.pulledX);
+    context.setMeetingGuests([], []);
+    context.positionDiningChairs();
+    assert.equal(group.position.x, seat.x);
+  }
+});
+
 test("each occupied dining chair pulls away from its table and carries its seated actor", () => {
   const measured = {
     ...pinnedSeatBounds(["Seat.006_v4", "Seat.008_v4", "Seat.009_v4", "Seat.011_v4", "Seat.010_v4", "Seat.007_v4"]),

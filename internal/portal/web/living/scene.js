@@ -513,6 +513,7 @@
     var diningChairs = new Map();
     var mobileChairMeshes = new WeakSet();
     var occupiedDiningSeats = new Set();
+    var meetingGuestSeats = new Set();
     var meetingGuestLayer = global.RenCrowMeetingGuests.create({
       THREE: THREE, scene: scene, readSeats: function () { return seats; }, assetRoot: ASSET_ROOT,
       assetVersion: options.assetVersion
@@ -1095,8 +1096,9 @@
 
     function bindDiningChairs(nodes) {
       const chairs = [...seats].filter(([, seat]) => seat.pulledX !== undefined);
-      for (const [id] of chairs) {
+      for (const [id, seat] of chairs) {
         const group = new THREE.Group();
+        group.position.set(seat.x, 0, seat.z);
         groundRoot.add(group);
         diningChairs.set(id, group);
       }
@@ -1106,7 +1108,7 @@
           const center = new THREE.Box3().setFromObject(part).getCenter(new THREE.Vector3());
           const distance = ([, seat]) => Math.hypot(center.x - seat.x, center.z - seat.z);
           const [id] = chairs.reduce((nearest, chair) => distance(chair) < distance(nearest) ? chair : nearest);
-          diningChairs.get(id).add(part); // Both parents have the same floor-local transform.
+          diningChairs.get(id).attach(part); // Preserve the rest pose around the new seat-centered pivot.
           part.traverse(mesh => mobileChairMeshes.add(mesh));
         }
       }
@@ -1118,13 +1120,16 @@
         const preview = demonstration?.clip.kind === "dining" &&
           ((id === "dining" && ["sit", "activity", "stand"].includes(demonstration.stage)) ||
            (id === "dining-guest" && demonstration.guest));
-        group.position.x = occupiedDiningSeats.has(id) || preview ? seat.pulledX - seat.x : 0;
+        group.position.x = occupiedDiningSeats.has(id) || preview ? seat.pulledX : seat.x;
+        // The sofa is on the -X side. Only the aisle row needs a half turn.
+        group.rotation.y = meetingGuestSeats.has(id) && seat.heading > 0 ? Math.PI : 0;
       }
     }
 
     function setMeetingGuests(occurrenceID, occupied) {
       const guests = meetingGuestLayer.setMeetingGuests(occurrenceID, occupied);
-      occupiedDiningSeats = new Set([...(occupied || []), ...guests.map(guest => guest.seat_id)]);
+      meetingGuestSeats = new Set(guests.map(guest => guest.seat_id));
+      occupiedDiningSeats = new Set([...(occupied || []), ...meetingGuestSeats]);
       return guests;
     }
 
