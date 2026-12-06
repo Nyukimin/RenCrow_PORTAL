@@ -44,6 +44,16 @@ func TestProjectLivingMeetingValidatesCanonicalPublicProjection(t *testing.T) {
 	if projected.LatestOccurrence.Topic == nil || *projected.LatestOccurrence.Topic != "猫🐈" || projected.LatestOccurrence.Proposer == nil || *projected.LatestOccurrence.Proposer != "れん" {
 		t.Fatalf("meeting topic attribution projection = %#v", projected.LatestOccurrence)
 	}
+	bookProjection := validLivingMeetingProjection()
+	bookProjection.LatestOccurrence.BookTitle = stringPointer("猫と本")
+	bookBody, err := json.Marshal(bookProjection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectedBook, err := projectLivingMeeting(bookBody)
+	if err != nil || projectedBook.LatestOccurrence.BookTitle == nil || *projectedBook.LatestOccurrence.BookTitle != "猫と本" {
+		t.Fatalf("canonical book title projection = %#v, error = %v", projectedBook.LatestOccurrence, err)
+	}
 }
 
 func TestProjectLivingMeetingAcceptsConfiguredFacilitatorAndRejectsUnknown(t *testing.T) {

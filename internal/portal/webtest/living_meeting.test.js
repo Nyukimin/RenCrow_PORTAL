@@ -29,6 +29,10 @@ const submitMeetingConvene = livingSource.slice(
   livingSource.indexOf("  async function submitMeetingConvene("),
   livingSource.indexOf("\n  function restoreSelection(", livingSource.indexOf("  async function submitMeetingConvene(")),
 );
+const meetingBubbleWithWorkTitle = livingSource.slice(
+  livingSource.indexOf("  function meetingBubbleWithWorkTitle("),
+  livingSource.indexOf("\n  function showWorldHomeSnapshot", livingSource.indexOf("  function meetingBubbleWithWorkTitle(")),
+);
 
 function navigationContext(initialSearch) {
   const classes = {scene: { hidden: false }, meeting: { hidden: true }};
@@ -206,4 +210,14 @@ test("HOUSE and LIVING both expose the meeting entry and the meeting view reads 
   assert.match(livingHTML, /<span>提案者: れん<\/span>/);
   assert.match(livingSource, /fetch\("\/api\/living\/meeting"/);
   assert.match(livingSource, /credentials: "same-origin"/);
+});
+
+test("book meeting bubbles omit work titles while daily meeting bubbles retain them", () => {
+  const context = { heartbeatActivityLabels: { task: "作業中" } };
+  vm.runInNewContext(`${meetingBubbleWithWorkTitle}\nthis.titleFor = (...args) => JSON.stringify(meetingBubbleWithWorkTitle(...args));`, context);
+  const bubble = { actor_id: "mio", label: "会議中" };
+  const source = { current_activity: { kind: "work", label: "本の資料を確認中" } };
+  assert.deepEqual(JSON.parse(context.titleFor(bubble, source, "猫と本")), bubble, "book occurrence title stays the visible bubble label");
+  assert.deepEqual(JSON.parse(context.titleFor(bubble, source, "")), { ...bubble, title: source.current_activity.label },
+    "daily meeting keeps its descriptive work title");
 });

@@ -224,7 +224,7 @@
     var seats = Object.keys(readingSeats);
     return actors.map(function (actor, index) {
       var activity = actor.current_activity;
-      if (isMeetingPlace(actor) || actor.id === "lumina" || activity?.kind !== "hobby" || activity.phase !== "active" || activity.label !== "読書中") return actor;
+      if (isMeetingPresence(actor) || actor.id === "lumina" || activity?.kind !== "hobby" || activity.phase !== "active" || activity.label !== "読書中") return actor;
       var id = actor.seat_id;
       if (!Object.hasOwn(readingSeats, id)) {
         // A per-resident first choice keeps readers in place as other tasks change.

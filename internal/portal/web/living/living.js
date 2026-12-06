@@ -112,6 +112,7 @@
   let worldHomeReceivedAt;
   let worldHomeFresh = false;
   let formationOccurrence = "";
+  let formationBookTitle = "";
   let nextFormationCheck = 0;
   let formationRequest = null;
   let worldHomePollTimer = null;
@@ -532,6 +533,7 @@
     const timer = window.setTimeout(() => controller.abort(), worldHomeFetchTimeoutMs);
     nextFormationCheck = performance.now() + 5000;
     let occurrenceID = "";
+    let bookTitle = "";
     try {
       const response = await fetch("/api/living/meeting", {
         credentials: "same-origin", cache: "no-store", signal: controller.signal
@@ -539,7 +541,13 @@
       if (response.ok) {
         const { latest_occurrence: occurrence } = await response.json();
         if (["gathering", "reporting", "answering", "finishing"].includes(occurrence?.status) &&
-            typeof occurrence.occurrence_id === "string") occurrenceID = occurrence.occurrence_id;
+            typeof occurrence.occurrence_id === "string") {
+          occurrenceID = occurrence.occurrence_id;
+          if (typeof occurrence.book_title === "string" && occurrence.book_title.trim() === occurrence.book_title &&
+              Array.from(occurrence.book_title).length > 0 && Array.from(occurrence.book_title).length <= 300) {
+            bookTitle = occurrence.book_title;
+          }
+        }
       }
     } catch {
       // A failed read cannot establish that a meeting is in progress.
@@ -547,8 +555,10 @@
       window.clearTimeout(timer);
       if (formationRequest === controller) formationRequest = null;
     }
-    if (worldHomeLive && version === worldHomeRequestVersion && occurrenceID !== formationOccurrence) {
+    if (worldHomeLive && version === worldHomeRequestVersion &&
+        (occurrenceID !== formationOccurrence || bookTitle !== formationBookTitle)) {
       formationOccurrence = occurrenceID;
+      formationBookTitle = bookTitle;
       renderWorldResidents();
     }
   }
@@ -564,15 +574,19 @@
     callScene("setHeartbeatBubbles", meetingBubbles.map(bubble => {
       const actor = actors.get(bubble.actor_id);
       const source = heartbeatBubbles.find(item => item.actor_id === bubble.actor_id);
-      if (!formationOccurrence || !worldHome.isMeetingPlace(actor) ||
-          source?.current_activity?.kind !== "work" || source.current_activity.label === heartbeatActivityLabels.task) return bubble;
-      return { ...bubble, title: source.current_activity.label };
+      if (!formationOccurrence || !worldHome.isMeetingPlace(actor)) return bubble;
+      return meetingBubbleWithWorkTitle(bubble, source, formationBookTitle);
     }));
     cards.forEach((card) => {
       const status = card.querySelector(".resident-status");
       const actor = actors.get(card.dataset.card);
       if (status) status.textContent = actor ? worldHome.describeActor(actor) : "WORLD 状態未取得";
     });
+  }
+
+  function meetingBubbleWithWorkTitle(bubble, source, bookTitle) {
+    if (bookTitle || source?.current_activity?.kind !== "work" || source.current_activity.label === heartbeatActivityLabels.task) return bubble;
+    return { ...bubble, title: source.current_activity.label };
   }
 
   function worldHeartbeatBubbleItems(accepted) {
@@ -754,6 +768,7 @@
         !validStatuses.has(occurrence.status) || !meetingParticipants.has(occurrence.facilitator_id) ||
         !Number.isFinite(Date.parse(occurrence.scheduled_at)))) throw new Error("invalid meeting occurrence projection");
     if (occurrence?.topic != null && (!occurrence.topic.trim() || Array.from(occurrence.topic.trim()).length > 300)) throw new Error("invalid meeting topic projection");
+    if (occurrence?.book_title != null && (typeof occurrence.book_title !== "string" || !occurrence.book_title.trim() || occurrence.book_title.trim() !== occurrence.book_title || Array.from(occurrence.book_title).length > 300)) throw new Error("invalid book meeting title projection");
     if (occurrence?.proposer != null && occurrence.proposer !== "れん" && occurrence.proposer !== occurrence.facilitator_id) throw new Error("invalid meeting proposer projection");
     const seenParticipants = new Set();
     const rows = meeting.participants.flatMap((participant) => {

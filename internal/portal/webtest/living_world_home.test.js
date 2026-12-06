@@ -914,19 +914,25 @@ test("meeting arrival lifecycle keeps the real move and only labels its canonica
 
   const move = { ...desk, active_kind: "move", position: [1.5, 0.21, 1.5],
     target_room_id: "living", target_slot_id: "meeting-sofa-right", move_points: [[1, 0.21, 1], [1.5, 0.21, 1.5]],
+    current_activity: { kind: "hobby", label: "読書中", phase: "active", revision: 1 },
     activity_started_at: "2026-11-14T00:00:00.000Z", activity_due_at: "2026-11-14T00:00:10.000Z" };
   const arrival = project(move, [{ actor_id: "mio", state: "running", current_activity: { kind: "sleep", label: "就寝中", phase: "sleeping", revision: 1 } }]);
   const arrivingMio = arrival.actors.find(actor => actor.id === "mio");
   assert.equal(arrivingMio.active_kind, "move");
   assert.deepEqual(arrivingMio.position, move.position, "movement keeps its actual sampled WORLD position");
   assert.equal(arrivingMio.target_slot_id, move.target_slot_id, "the exact incoming destination survives validation");
+  assert.equal(arrivingMio.seat_id, undefined, "an active reading heartbeat cannot substitute the meeting move with a chair");
   assert.deepEqual(worldHome.meetingPresenceActors(arrival).map(actor => actor.id), ["mio"]);
   const arrivalBubbles = renderBubbles(arrival, [{ actor_id: "mio", actor_name: "Mio", label: "就寝中" }]);
   assert.deepEqual(arrivalBubbles.map(item => item.label), ["会議中"],
     "the gathering bubble outranks a stale sleep heartbeat");
 
+  const dueAtSofa = project({ ...move, position: [4.67, 0.21, 0.09], activity_due_at: observedAt });
+  assert.equal(dueAtSofa.actors.find(actor => actor.id === "mio").active_kind, "move", "due movement stays active until the confirming seat snapshot");
+  assert.deepEqual(worldHome.meetingPresenceActors(dueAtSofa).map(actor => actor.id), ["mio"]);
+
   const seated = project({ ...move, active_kind: undefined, target_room_id: undefined, target_slot_id: undefined,
-    seat_id: "meeting-sofa-right", position: [1.7, 0.21, 1.7] });
+    seat_id: "meeting-sofa-right", position: [4.67, 0.21, 0.09] });
   assert.equal(seated.actors.find(actor => actor.id === "mio").seat_id, "meeting-sofa-right");
   assert.deepEqual(worldHome.meetingPresenceActors(seated).map(actor => actor.id), ["mio"]);
 

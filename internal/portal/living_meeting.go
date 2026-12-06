@@ -36,6 +36,7 @@ type livingMeetingConveneResponse struct {
 
 type livingMeetingOccurrence struct {
 	ParticipantIDs []string `json:"participant_ids,omitempty"`
+	BookTitle      *string  `json:"book_title,omitempty"`
 	OccurrenceID   string   `json:"occurrence_id"`
 	Status         string   `json:"status"`
 	Facilitator    string   `json:"facilitator_id"`
@@ -185,6 +186,9 @@ func projectLivingMeeting(body []byte) (livingMeetingResponse, error) {
 		}
 		if occurrence.Topic != nil && (strings.TrimSpace(*occurrence.Topic) != *occurrence.Topic || utf8.RuneCountInString(*occurrence.Topic) < 1 || utf8.RuneCountInString(*occurrence.Topic) > 300) {
 			return livingMeetingResponse{}, fmt.Errorf("invalid latest meeting topic")
+		}
+		if occurrence.BookTitle != nil && (strings.TrimSpace(*occurrence.BookTitle) != *occurrence.BookTitle || utf8.RuneCountInString(*occurrence.BookTitle) < 1 || utf8.RuneCountInString(*occurrence.BookTitle) > 300) {
+			return livingMeetingResponse{}, fmt.Errorf("invalid latest book meeting title")
 		}
 		seen := make(map[string]bool, len(occurrence.ParticipantIDs))
 		for _, id := range occurrence.ParticipantIDs {
