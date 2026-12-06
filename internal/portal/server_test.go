@@ -2904,7 +2904,7 @@ func TestWorldHomeRouteIsOptInAndUsesOnlyFixedReadPath(t *testing.T) {
 		gotVia = r.Header.Get("Via")
 		gotRealIP = r.Header.Get("X-Real-IP")
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"scene_sha256":"602a80fee5ce300ecfd3bee8cb4b316f4b3c95a6fda207a14cc95e06aaac840e","state_seq":1,"observed_at":"2026-11-14T00:00:00Z","actors":[]}`)
+		_, _ = io.WriteString(w, `{"scene_sha256":"602a80fee5ce300ecfd3bee8cb4b316f4b3c95a6fda207a14cc95e06aaac840e","state_seq":1,"observed_at":"2026-11-14T00:00:00Z","actors":[{"id":"mio","target_slot_id":"meeting-mio"}]}`)
 	}))
 	defer core.Close()
 
@@ -2947,7 +2947,7 @@ func TestWorldHomeRouteIsOptInAndUsesOnlyFixedReadPath(t *testing.T) {
 	req.Header.Set(tailscaleUserLoginHeader, "ren@example.test")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state_seq":1`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state_seq":1`) || !strings.Contains(rec.Body.String(), `"target_slot_id":"meeting-mio"`) {
 		t.Fatalf("WORLD response status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	if gotPath != "/viewer/world/home" || gotQuery != "" || gotProfile != "portal-living" || gotClient != "RenCrow_PORTAL" || gotHost != strings.TrimPrefix(core.URL, "http://") {

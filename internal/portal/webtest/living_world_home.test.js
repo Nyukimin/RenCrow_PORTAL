@@ -751,11 +751,13 @@ test("heartbeat seat activity is cleared when the next response ends the activit
 });
 
 test("retained meeting sprites stay above foreground furniture until seat release or preview", () => {
+  sceneContext.houseWorldHome = worldHome;
   const actor = { id: "kuro", room_id: "living", seat_id: "meeting-kuro" };
   assert.equal(scene.meetingSpriteRendersAboveFurniture(actor, true), true, "accepted meeting presence remains visible past foreground geometry");
   assert.equal(scene.meetingSpriteRendersAboveFurniture(actor, false), false, "no accepted snapshot cannot use the meeting visibility override");
   assert.equal(scene.meetingSpriteRendersAboveFurniture({ ...actor, active_kind: "move" }, true), false, "an active terminal or moving action is not a seated attendee");
   assert.equal(scene.meetingSpriteRendersAboveFurniture({ ...actor, seat_id: "meeting-midori" }, true), false, "another resident's seat is rejected");
+  delete sceneContext.houseWorldHome;
 
   const freshnessSetter = sourceBetween("    function setWorldHomeSnapshotFresh(value) {", "    function worldHomeReady() {");
   const freshnessState = { worldHomeMode: true, worldHomeTimeline: { isFresh: () => false }, worldHomeSnapshotCurrent: true,
@@ -884,6 +886,50 @@ test("meeting bubbles use the retained accepted WORLD meeting seats", () => {
     : { ...actor, active_kind: "move" })));
   assert.deepEqual(worldHome.meetingPresenceActors(terminal), [], "wrong or active seats are not meeting presence");
   assert.deepEqual(worldHome.meetingPresenceActors(worldHome.validateSnapshot(snapshot([]))), [], "a terminal snapshot with no seats clears meeting presence");
+});
+
+test("meeting arrival lifecycle keeps the real move and only labels its canonical destination", () => {
+  sceneContext.houseWorldHome = worldHome;
+  const livingSource = fs.readFileSync(path.join(__dirname, "../web/living/living.js"), "utf8");
+  const bubbleStart = livingSource.indexOf("  function worldHeartbeatBubbleItems(accepted) {");
+  const bubbleEnd = livingSource.indexOf("\n  function showWorldHomeSnapshot", bubbleStart);
+  assert.ok(bubbleStart >= 0 && bubbleEnd > bubbleStart, "living meeting bubble projection is available");
+  const meetingBubbles = livingSource.slice(bubbleStart, bubbleEnd);
+  const project = (actor, heartbeat = []) => worldHome.residentDisplaySnapshot(
+    worldHome.validateSnapshot(snapshot(actor)), heartbeat, observedAt,
+  );
+  const renderBubbles = (accepted, heartbeat) => {
+    const sandbox = { heartbeatBubbles: heartbeat, worldHome, names: new Map([["mio", "Mio"]]) };
+    return JSON.parse(vm.runInNewContext(`${meetingBubbles}\nJSON.stringify(worldHeartbeatBubbleItems(accepted));`, { ...sandbox, accepted }));
+  };
+  const desk = { id: "mio", room_id: "living", seat_id: "desk-mio", position: [1, 0.21, 1] };
+  assert.deepEqual(worldHome.meetingPresenceActors(project(desk)), []);
+
+  const move = { ...desk, active_kind: "move", position: [1.5, 0.21, 1.5],
+    target_room_id: "living", target_slot_id: "meeting-sofa-right", move_points: [[1, 0.21, 1], [1.5, 0.21, 1.5]],
+    activity_started_at: "2026-11-14T00:00:00.000Z", activity_due_at: "2026-11-14T00:00:10.000Z" };
+  const arrival = project(move, [{ actor_id: "mio", state: "running", current_activity: { kind: "sleep", label: "就寝中", phase: "sleeping", revision: 1 } }]);
+  const arrivingMio = arrival.actors.find(actor => actor.id === "mio");
+  assert.equal(arrivingMio.active_kind, "move");
+  assert.deepEqual(arrivingMio.position, move.position, "movement keeps its actual sampled WORLD position");
+  assert.equal(arrivingMio.target_slot_id, move.target_slot_id, "the exact incoming destination survives validation");
+  assert.deepEqual(worldHome.meetingPresenceActors(arrival).map(actor => actor.id), ["mio"]);
+  const arrivalBubbles = renderBubbles(arrival, [{ actor_id: "mio", actor_name: "Mio", label: "就寝中" }]);
+  assert.deepEqual(arrivalBubbles.map(item => item.label), ["会議中"],
+    "the gathering bubble outranks a stale sleep heartbeat");
+
+  const seated = project({ ...move, active_kind: undefined, target_room_id: undefined, target_slot_id: undefined,
+    seat_id: "meeting-sofa-right", position: [1.7, 0.21, 1.7] });
+  assert.equal(seated.actors.find(actor => actor.id === "mio").seat_id, "meeting-sofa-right");
+  assert.deepEqual(worldHome.meetingPresenceActors(seated).map(actor => actor.id), ["mio"]);
+
+  const leave = project({ ...desk, active_kind: "move", target_room_id: "hall-second", target_slot_id: "hall-second" });
+  assert.deepEqual(worldHome.meetingPresenceActors(leave), [], "leaving toward a nonmeeting destination releases meeting presence");
+  const unrelated = project({ ...desk, active_kind: "move", target_room_id: "living", target_slot_id: "meeting-other" });
+  assert.deepEqual(worldHome.meetingPresenceActors(unrelated), [], "another participant's destination cannot promote this actor");
+  assert.equal(scene.meetingSpriteRendersAboveFurniture(move, true), true, "an arriving participant stays visible past foreground furniture");
+  assert.equal(scene.meetingSpriteRendersAboveFurniture({ ...move, target_slot_id: "meeting-other" }, true), false);
+  delete sceneContext.houseWorldHome;
 });
 
 test("active readers occupy distinct shared seats and release them on task changes", () => {

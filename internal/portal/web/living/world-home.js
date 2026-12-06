@@ -76,6 +76,7 @@
       if (actor.activity_started_at !== undefined && !validTimestamp(actor.activity_started_at)) throw new Error("WORLD snapshot activity_started_at is invalid");
       if (actor.activity_due_at !== undefined && !validTimestamp(actor.activity_due_at)) throw new Error("WORLD snapshot activity_due_at is invalid");
       if (actor.target_room_id !== undefined && typeof actor.target_room_id !== "string") throw new Error("WORLD snapshot target_room_id is invalid");
+      if (actor.target_slot_id !== undefined && (typeof actor.target_slot_id !== "string" || actor.target_slot_id.length === 0)) throw new Error("WORLD snapshot target_slot_id is invalid");
       if (actor.mirror_pose_completions !== undefined && (!Number.isSafeInteger(actor.mirror_pose_completions) || actor.mirror_pose_completions < 0)) {
         throw new Error("WORLD snapshot mirror_pose_completions is invalid");
       }
@@ -100,7 +101,7 @@
             (actor.seat_action === "read" && Object.hasOwn(readingSeats, actor.seat_id)) ||
             (actor.seat_action === "relax" && (actor.id === "lumina" || Object.hasOwn(restSeats, actor.seat_id)))) accepted.seat_action = actor.seat_action;
       }
-      ["active_kind", "active_pose", "activity_started_at", "activity_due_at", "target_room_id", "mirror_pose_completions"].forEach(function (key) {
+      ["active_kind", "active_pose", "activity_started_at", "activity_due_at", "target_room_id", "target_slot_id", "mirror_pose_completions"].forEach(function (key) {
         if (actor[key] !== undefined) accepted[key] = actor[key];
       });
       if (actor.move_points !== undefined) accepted.move_points = actor.move_points.map(function (point) { return point.slice(); });
@@ -200,9 +201,18 @@
     return (RESIDENT_IDS.includes(actor.id) || actor.id === "lumina") && Object.hasOwn(meetingSeats, actor.seat_id);
   }
 
+  function isMeetingArrival(actor) {
+    return Boolean(actor && actor.active_kind === "move" && actor.target_room_id === "living" &&
+      isMeetingPlace({ id: actor.id, room_id: actor.target_room_id, seat_id: actor.target_slot_id }));
+  }
+
+  function isMeetingPresence(actor) {
+    return isMeetingPlace(actor) || isMeetingArrival(actor);
+  }
+
   function meetingPresenceActors(snapshot) {
     if (!snapshot || !Array.isArray(snapshot.actors)) return [];
-    return snapshot.actors.filter(isMeetingPlace);
+    return snapshot.actors.filter(isMeetingPresence);
   }
 
   function seatReaders(actors) {
@@ -234,7 +244,7 @@
     var actors = RESIDENT_IDS.map(function (id) {
       var actor = residents.get(id);
       var task = tasks.get(id);
-      if (isMeetingPlace(actor)) return actor;
+      if (isMeetingPresence(actor)) return actor;
       var activity = task?.current_activity;
       if (actor && activity?.kind === "rest" && (task.state === "running" || task.state === "waiting")) {
         return { ...actor, current_activity: activity,
@@ -425,6 +435,7 @@
     residentDisplaySnapshot: residentDisplaySnapshot,
     createTimeline: createTimeline,
     isMeetingPlace: isMeetingPlace,
+    isMeetingArrival: isMeetingArrival,
     meetingPresenceActors: meetingPresenceActors,
     describeActor: describeActor,
     roomLabel: roomLabel

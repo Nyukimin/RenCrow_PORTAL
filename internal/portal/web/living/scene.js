@@ -99,8 +99,10 @@
   }
 
   function meetingSpriteRendersAboveFurniture(actor, snapshotFresh) {
-    return Boolean(snapshotFresh && actor && RESIDENT_IDS.includes(actor.id) && actor.room_id === "living" &&
-      actor.seat_id === "meeting-" + actor.id && !actor.active_kind);
+    return Boolean(snapshotFresh && actor && RESIDENT_IDS.includes(actor.id) && (
+      global.houseWorldHome?.isMeetingPlace(actor) ||
+      actor.room_id === "living" && global.houseWorldHome?.isMeetingArrival(actor)
+    ));
   }
 
   var heartbeatSeatActivityPoses = {
