@@ -87,7 +87,8 @@ function registerMeasuredSeatFixture(positions) {
     min: { x: position[0] - 0.05, y: position[1] - 0.02, z: position[2] - 0.05 },
     max: { x: position[0] + 0.05, y: position[1], z: position[2] + 0.05 },
   });
-  positions = { "Main seat cushion_v4": [1.43,1.264,0.09], "Chaise seat_v4": [5.4,1.27,1.06],
+  positions = { "Soft cushion.001_v4": [1.43,1.9,.06], "Soft cushion.002_v4": [3,1.9,0],
+    "Soft cushion.003_v4": [4.67,1.9,0], "Main seat cushion_v4": [1.43,1.264,0.09], "Chaise seat_v4": [5.4,1.27,1.06],
     "ART_Living_knitted_pouf_0": [0.85,0.809,1.84], "Round table top_v4": [3,0.75,1.75], ...positions };
   const nodes = new Map(Object.entries(positions).map(([name, position]) => [name, boundsFor(position)]));
   const officeSeats = [
@@ -810,6 +811,8 @@ test("heartbeat activity chooses read, tea, and talk poses without mutating WORL
     "Wood tabletop.006_v4": [11, 0.72, 1],
   };
   const seats = registerMeasuredSeatFixture(measured);
+  // The visible left pad begins at the front of the throw pillow and ends at the seat seam.
+  assert.ok(Math.abs(seats.get("sofa-left").z - ((.06 + .05) + (.09 + .05)) / 2) < 1e-10);
   for (const seatID of ["sofa-left", "sofa", "sofa-guest", "sofa-chaise", "sofa-stool",
     "meeting-sofa-left", "meeting-sofa-center", "meeting-sofa-right", "meeting-chaise", "meeting-stool"]) {
     for (const residentID of ["kuro", "shiro", "midori", "mio", "lumina", "aka", "ao", "kin", "gin"]) {
