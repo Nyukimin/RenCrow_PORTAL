@@ -19,13 +19,13 @@
     return Math.max(minimum, Math.min(maximum, value));
   }
 
-  function placeOnStool(mesh, contact, surfaceY, radius, camera) {
-    // Offset the painted hip from the sprite's foot origin onto the stool center.
+  function placeOnSeat(mesh, contact, surfaceY, radius, camera) {
+    // Offset the painted hip from the sprite's foot origin onto the seat center.
     mesh.position.set((.5 - contact[0]) * mesh.scale.x,
       (contact[1] - 1 + SPRITE_FOOT_INSET) * mesh.scale.y, 0).applyQuaternion(mesh.quaternion);
     mesh.position.y += surfaceY;
     // Orthographic projection keeps this contact fixed on screen while the
-    // hanging legs draw in front of the pouf, with normal scene depth testing.
+    // hanging legs draw in front of the cushion, with normal scene depth testing.
     const towardCamera = mesh.position.clone().setFromMatrixColumn(camera.matrixWorld, 2);
     mesh.position.addScaledVector(towardCamera, radius + (1 - contact[1]) * mesh.scale.y);
   }
@@ -1079,17 +1079,9 @@
       ]) {
         const surface = bounds(mesh);
         const center = surface.getCenter(new THREE.Vector3());
-        // Place feet on the front portion of the seat, clear of the back pillows.
-        // The chaise opens to the left, toward the coffee table.
-        const chaise = restID === "sofa-chaise";
-        const poseX = chaise ? center.x + (surface.min.x - center.x) / 3 : center.x;
-        const frontFraction = restID === "sofa-stool" ? 0 : chaise ? 1 / 3 : 2 / 3;
-        const poseZ = center.z + (surface.max.z - center.z) * frontFraction;
-        const heading = Math.atan2(meetingTableCenter.x - poseX, meetingTableCenter.z - poseZ);
-        const seat = { x:center.x, y:surface.max.y, z:center.z, heading, poseX, poseZ };
-        if (restID === "sofa-stool") {
-          seat.stoolRadius = Math.hypot(surface.max.x - center.x, surface.max.z - center.z);
-        }
+        const heading = Math.atan2(meetingTableCenter.x - center.x, meetingTableCenter.z - center.z);
+        const radius = Math.hypot(surface.max.x - center.x, surface.max.z - center.z);
+        const seat = { x:center.x, y:surface.max.y, z:center.z, heading, radius };
         seats.set(meetingID, seat);
         seats.set(restID, restID === "sofa" || restID === "sofa-guest" ? { ...seat, heading:0 } : seat);
       }
@@ -1247,9 +1239,9 @@
       }
       setSpriteTexture(actor, actor.motionTexture);
       resizeResidentMesh(actor);
-      if (state.stoolRadius) {
-        const contact = motion.stoolContact(actor.id, motion.seatedView(actor.direction), image === images["activity-relax"]);
-        placeOnStool(actor.mesh, contact, state.seatY - state.position[1], state.stoolRadius, camera);
+      if (state.seatRadius && action !== "sleep") {
+        const contact = motion.seatedContact(actor.id, motion.seatedView(actor.direction), image === images["activity-relax"]);
+        placeOnSeat(actor.mesh, contact, state.seatY - state.position[1], state.seatRadius, camera);
         return;
       }
       var feetToHip = action === "sleep" || ["aka", "gin", "kin", "ao"].includes(actor.id) ? .015 : .145 * actor.height;
@@ -1334,8 +1326,8 @@
       var action = actor.seat_action === "read" ? "read" : heartbeatAction || actor.seat_action || "sit";
       var kind = actor.seat_id.startsWith("meeting-") ? "sofa" : actor.seat_id.split("-")[0];
       var time = currentTime() / 1000;
-      var position = seat.poseZ === undefined ? actor.position : [seat.poseX, actor.position[1], seat.poseZ];
-      var state = { position:position, heading:seat.heading, stage:"activity", mix:1, time:time, seatY:seat.y, seatKind:kind, stoolRadius:seat.stoolRadius };
+      var position = seat.radius ? [seat.x, actor.position[1], seat.z] : actor.position;
+      var state = { position:position, heading:seat.heading, stage:"activity", mix:1, time:time, seatY:seat.y, seatKind:kind, seatRadius:seat.radius };
       seatedActor(resident, resident.livingArt, state, action);
       resident.walking = false;
       var propKey = actor.seat_id + ":" + action;
@@ -2636,7 +2628,7 @@
       isResidentSpriteInteractive: isResidentSpriteInteractive,
       meetingSpriteRendersAboveFurniture: meetingSpriteRendersAboveFurniture,
       atticWindowOccupied: atticWindowOccupied,
-      placeOnStool: placeOnStool,
+      placeOnSeat: placeOnSeat,
       floorStateFor: floorStateFor,
       floorOpacityFor: floorOpacityFor,
       upperRoomIdFor: upperRoomIdFor,

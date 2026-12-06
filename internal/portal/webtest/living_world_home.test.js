@@ -142,7 +142,7 @@ function renderSeatFixture(seats, seatID, position, activity, options = {}) {
   return { state: renderedState, action: renderedAction, worldSeatAction: actor.seat_action };
 }
 
-test("every seated hip projects onto the stool center and the feet stay in front of the rim", () => {
+test("every seated hip projects onto the seat center and the feet stay in front of the rim", () => {
   require("../web/living/sd-motion.js");
   const camera = new THREE.OrthographicCamera(-5, 5, 5, -5, .05, 100);
   camera.position.set(-4, 6, 10);
@@ -152,11 +152,11 @@ test("every seated hip projects onto the stool center and the feet stay in front
   const center = new THREE.Vector3(0, surfaceY, 0).project(camera);
   for (const id of ["mio", "shiro", "kuro", "midori", "lumina", "aka", "ao", "kin", "gin"]) {
     for (const view of ["sit-right", "sit-front-right", "sit-left", "sit-front-left"]) {
-      const contact = globalThis.houseSDMotion.stoolContact(id, view, false);
+      const contact = globalThis.houseSDMotion.seatedContact(id, view, false);
       const mesh = new THREE.Object3D();
       mesh.scale.set(.96, 1.35, 1);
       mesh.rotation.y = -.4;
-      scene.placeOnStool(mesh, contact, surfaceY, radius, camera);
+      scene.placeOnSeat(mesh, contact, surfaceY, radius, camera);
       mesh.updateMatrixWorld();
       const hip = mesh.localToWorld(new THREE.Vector3(contact[0] - .5, 1 - contact[1] - 2 / 320, 0)).project(camera);
       assert.ok(Math.hypot(hip.x - center.x, hip.y - center.y) < 1e-10, id + " " + view);
@@ -814,19 +814,11 @@ test("heartbeat activity chooses read, tea, and talk poses without mutating WORL
     "meeting-sofa-left", "meeting-sofa-center", "meeting-sofa-right", "meeting-chaise", "meeting-stool"]) {
     for (const residentID of ["kuro", "shiro", "midori", "mio", "lumina", "aka", "ao", "kin", "gin"]) {
       const seat = seats.get(seatID);
-      const arrival = Object.freeze([seat.x, 0.21, seat.z]);
+      const arrival = Object.freeze([seat.x + .1, 0.21, seat.z - .1]);
       const { state } = renderSeatFixture(seats, seatID, arrival, null, { residentID });
       assert.equal(state.seatKind, "sofa");
-      assert.equal(state.position[1], arrival[1]);
-      if (seatID.endsWith("chaise")) {
-        assert.ok(state.position[0] < seat.x && state.position[0] > seat.x - 0.05);
-        assert.ok(state.position[2] > seat.z && state.position[2] < seat.z + 0.05);
-      } else if (seatID.endsWith("stool")) {
-        assert.deepEqual(Array.from(state.position), arrival);
-      } else {
-        assert.equal(state.position[0], arrival[0]);
-        assert.ok(state.position[2] > seat.z && state.position[2] < seat.z + 0.05);
-      }
+      assert.deepEqual(Array.from(state.position), [seat.x, arrival[1], seat.z]);
+      assert.ok(Math.abs(state.seatRadius - Math.hypot(.05,.05)) < 1e-10);
     }
   }
   for (const [seatID, activity, expected, position] of [

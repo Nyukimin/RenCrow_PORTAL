@@ -148,7 +148,7 @@
     ao: [[.49,.94],[.48,.94]], kin: [[.44,.94],[.45,.94]], gin: [[.47,.94],[.46,.94]]
   };
 
-  function stoolContact(id, view, relaxed) {
+  function seatedContact(id, view, relaxed) {
     if (id === "mio" && relaxed) return [.46,.84];
     const [x, y] = seatedHips[id][view.startsWith("sit-front") ? 1 : 0];
     return [view.endsWith("-left") ? 1 - x : x, y];
@@ -252,5 +252,5 @@
       stage:leave >= 1 ? "done" : "leave", distance:length + (1 - fraction) * length };
   }
 
-  global.houseSDMotion = Object.freeze({ directions, cardinal, footLine, facing, fallback, prepare, paintWalk, strideLength, step, seatedView, stoolContact, actions, paintActivity, clipFor, walkClip, sampleClip });
+  global.houseSDMotion = Object.freeze({ directions, cardinal, footLine, facing, fallback, prepare, paintWalk, strideLength, step, seatedView, seatedContact, actions, paintActivity, clipFor, walkClip, sampleClip });
 })(typeof window !== "undefined" ? window : globalThis);
