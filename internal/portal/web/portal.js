@@ -1922,7 +1922,8 @@
     const runtimeEpoch = payloadRuntimeEpoch || eventRuntimeEpoch;
     const playbackGeneration = payloadPlaybackGeneration == null ? eventPlaybackGeneration : payloadPlaybackGeneration;
     return {
-      responseId: String(payload.response_id || ttsControl.sessionResponses.get(sessionId) || '').trim(),
+      responseId: String(payload.public_playback_ref || '').trim(),
+      audioViewerClientId: String(payload.audio_viewer_client_id || '').trim(),
       sessionId,
       utteranceId: String(payload.utterance_id || '').trim(),
       chunkIndex: Number.isFinite(Number(payload.chunk_index)) ? Number(payload.chunk_index) : -1,
@@ -1941,6 +1942,7 @@
   function isCurrentTTSFence(item) {
     return Boolean(item && item.fenceValid && acceptedControlSnapshot && surfaceClaimConfirmed && surfaceReady
       && item.surfaceMode === mode
+      && (mode !== 'chat' || item.audioViewerClientId === viewerClientID)
       && item.runtimeEpoch === acceptedControlSnapshot.runtimeEpoch
       && item.playbackGeneration === acceptedControlSnapshot.playbackGeneration);
   }
@@ -2033,7 +2035,7 @@
     if (!isCurrentTTSFence(item)) return;
     try {
       await post('/viewer/tts/playback-ack', {
-        response_id: item.responseId,
+        public_playback_ref: item.responseId,
         session_id: item.sessionId,
         utterance_id: item.utteranceId,
         viewer_client_id: viewerClientID,
