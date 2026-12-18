@@ -217,6 +217,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if h.ttsPreviewAuthorized(r) && isTTSPreviewPage(r.URL.Path) {
+		w.Header().Set("Content-Security-Policy", w.Header().Get("Content-Security-Policy")+"; media-src 'self' blob:")
+	}
 	switch {
 	case r.URL.Path == "/" || r.URL.Path == "/idlechat" || r.URL.Path == "/chat" || r.URL.Path == "/games":
 		h.servePage(w, r)
@@ -246,6 +249,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/assets")
 		h.assets.ServeHTTP(w, r)
+	case r.URL.Path == "/api/tts-preview":
+		h.serveTTSPreview(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/"):
 		if r.URL.Path == "/api/living/heartbeat" {
 			h.serveLivingHeartbeat(w, r)

@@ -369,7 +369,10 @@
 
   function setView(view, persist = true) {
     const nextView = portalView(view);
-    if (nextView !== activeView) gameActivationSequence += 1;
+    if (nextView !== activeView) {
+      gameActivationSequence += 1;
+      window.dispatchEvent(new Event("rencrow-portal-surface-changed"));
+    }
     activeView = nextView;
     const isWorkplace = activeView === "workplace";
     houseTab?.setAttribute("aria-pressed", String(!isWorkplace));
@@ -868,6 +871,7 @@
     const params = new URLSearchParams(window.location.search);
     const sceneSection = document.querySelector(".scene-section");
     const isMeeting = enabled;
+    if (meetingView && (!meetingView.hidden) !== isMeeting) window.dispatchEvent(new Event("rencrow-portal-surface-changed"));
     const returnView = requestedReturnView || (params.get("from") === "workplace" ? "workplace" : "lcp");
     if (!isMeeting) setView(returnView, false);
     if (isMeeting && !["lcp", "workplace"].includes(params.get("from"))) {
