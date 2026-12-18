@@ -51,3 +51,48 @@ func TestTTSPortalSurfacesIncludeSharedControl(t *testing.T) {
 		}
 	}
 }
+
+func TestChatV1TTSMediaPolicyWhenPreviewIsDisabled(t *testing.T) {
+	t.Setenv("RENCROW_TTS_PREVIEW_PROXY_TOKEN", "")
+	cfg := DefaultConfig()
+	cfg.AuthMode = AuthModeTailscaleServe
+	h, err := NewHandler(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const directive = "media-src 'self' blob:"
+	for _, tc := range []struct {
+		path string
+		blob bool
+	}{
+		{"/?mode=Chat", true},
+		{"/chat", true},
+		{"/?mode=Chat&protocol_version=2", false},
+		{"/idlechat", false},
+		{"/living", false},
+		{"/api/tts-preview", false},
+	} {
+		r := httptest.NewRequest("GET", "http://portal.invalid"+tc.path, nil)
+		r.Header.Set("Tailscale-User-Login", "test@example.invalid")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if tc.path == "/api/tts-preview" {
+			if w.Code != 404 {
+				t.Fatalf("preview should remain disabled, got %d", w.Code)
+			}
+		} else if w.Code != 200 {
+			t.Fatalf("%s: got status %d", tc.path, w.Code)
+		}
+		csp := w.Header().Get("Content-Security-Policy")
+		want := 0
+		if tc.blob {
+			want = 1
+		}
+		if got := strings.Count(csp, directive); got != want || !strings.Contains(csp, "script-src 'self'") {
+			t.Fatalf("%s: media directive count %d, want %d; CSP %q", tc.path, got, want, csp)
+		}
+		if want == 0 && strings.Contains(csp, "media-src") {
+			t.Fatalf("%s: unexpectedly changed media policy: %q", tc.path, csp)
+		}
+	}
+}
