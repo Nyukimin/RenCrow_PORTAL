@@ -33,3 +33,9 @@ WORLD の `mio/shiro/kuro/midori/aka/ao/kin/gin` は HOUSE の住人・表示対
 R12 以降の正式 PORTAL mode は、R06 WORLD 永続状態、R07 認証 API、R08/R09 CORE 投影・read bridge、R10/R11 生活と空間の成立を入力とする。R13 で二視点・同一 store・ordered Delta を受け入れ、R14 で参考画と実機 PC/スマートフォン横画面を比較する完成美術 Gate を別に通す。Blender 仮レンダ、R04 Mock、HOUSE の候補素材を本番美術合格にしない。
 
 受入は ZIP の `W14-AC-015`〜`018`（配信・非公開情報）、`W14-AC-023`（Main/PinP と音声）、`W14-AC-024`（HOUSE の８住人・Visitor・二視点・美術・長時間運転）を対応させる。各試験は実 WORLD → CORE の認証済み read bridge → PORTAL → 利用者の表示・音声を通し、再起動・再接続・閲覧 scope の変更を含める。ZIP の24件はすべて `not_run` であり、本書の追加を実機受入へ換算しない。
+
+## /living の人物立ち絵と表示高
+
+[HOUSEのSD立ち絵](https://github.com/Nyukimin/RenCrow_DESIGN/tree/main/characters/house-sd)の基準はLumina。人物の立ち絵8方向は同じ基準で体形を調整し、画像の余白を含む320px高と足元原点を保つ。設定身長はMio 158、Lumina 165、Midori 166、Shiro 184、Kuro 187 cm。モデル読込後は家の高さから求めた基準高に各身長/165を一度だけ掛ける。来客のLuminaも同じ基準高。立位・歩行では頭頂から靴底までの長さをLuminaの314 px基準に補正し、跳ね毛や透過余白を身長に算入しない。補正はメッシュの縦横に同じ比率で適用し、着席・活動・睡眠の専用画には加えない。四獣は従来の基準高。専用の着席・活動・睡眠画像は原画を維持し、人物別表示高を適用する。
+
+受入確認は `node --test internal/portal/webtest/living_sd_scale.test.js` と、認証済み /living のLCP・Workplaceで行う。同じ床に立つ人物を比較し、方向転換・歩行時の足元、着席時の腰と座面、来客表示、四獣の変化がないことを確認する。髪飾りの先端は身長測定に用いない。

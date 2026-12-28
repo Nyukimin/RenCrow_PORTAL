@@ -14,9 +14,25 @@
   var ATTIC_HEIGHT = 7.25;
   var RESIDENT_CLEARANCE = 1.45;
   var RESIDENT_VERTICAL_CLEARANCE = 1.55;
+  var INITIAL_AVATAR_HEIGHT = 1.35;
+  var AVATAR_HEIGHT_REFERENCE_CM = 165;
+  var AVATAR_HEIGHT_CM = { mio:158, lumina:165, midori:166, shiro:184, kuro:187 };
+  var AVATAR_CROWN_TO_SOLE_PX = 314;
+  var AVATAR_CROWN_TO_SOLE_BY_ID = { mio:294.74, midori:296.80, shiro:299.43, kuro:299.32, lumina:314 };
 
   function clamp(value, minimum, maximum) {
     return Math.max(minimum, Math.min(maximum, value));
+  }
+
+  function avatarHeightFor(id, baseHeight) {
+    return baseHeight * (AVATAR_HEIGHT_CM[id] || AVATAR_HEIGHT_REFERENCE_CM) / AVATAR_HEIGHT_REFERENCE_CM;
+  }
+
+  function spriteScaleCorrectionFor(id, texture, resident) {
+    var standing = texture && texture.userData && texture.userData.direction;
+    var walking = resident && texture === resident.motionTexture && resident.walkSource;
+    var crownToSole = AVATAR_CROWN_TO_SOLE_BY_ID[id];
+    return (standing || walking) && crownToSole ? AVATAR_CROWN_TO_SOLE_PX / crownToSole : 1;
   }
 
   function placeOnSeat(mesh, contact, surfaceY, radius, camera) {
@@ -375,7 +391,7 @@
         group: new THREE.Group(),
         mesh: null,
         highlight: null,
-        height: 1.35,
+        height: avatarHeightFor(resident.id, INITIAL_AVATAR_HEIGHT),
         locationLabel: null
       };
       if (walker.stairPass) {
@@ -476,7 +492,7 @@
       throw new Error("HOUSE_105の住人IDが8人分そろっていません。");
     }
     var residentsById = new Map(residents.map(function (resident) { return [resident.id, resident]; }));
-    var visitor = { id:"lumina", group:new THREE.Group(), floor:0, landingHeight:Infinity, height:residents[0].height };
+    var visitor = { id:"lumina", group:new THREE.Group(), floor:0, landingHeight:Infinity, height:avatarHeightFor("lumina", INITIAL_AVATAR_HEIGHT) };
     visitor.group.visible = false;
     scene.add(visitor.group);
     var worldResidents = residents.concat(visitor);
@@ -878,9 +894,11 @@
     }
 
     function resizeResidentMesh(resident) {
-      var image = resident.mesh.material.map.image;
+      var texture = resident.mesh.material.map;
+      var image = texture.image;
       var aspect = image && image.width && image.height ? image.width / image.height : 1;
-      resident.mesh.scale.set(resident.height * aspect, resident.height, 1);
+      var correction = spriteScaleCorrectionFor(resident.id, texture, resident);
+      resident.mesh.scale.set(resident.height * aspect * correction, resident.height * correction, 1);
     }
 
     function textureFrom(image) {
@@ -1205,7 +1223,7 @@
 
     function demoActor(id) {
       var resident = residents.find(function (entry) { return entry.id === id; });
-      var actor = { id: id, height: resident ? resident.height : residents[0].height, group: new THREE.Group() };
+      var actor = { id: id, height: resident ? resident.height : id === visitor.id ? visitor.height : residents[0].height, group: new THREE.Group() };
       demonstrationGroup.add(actor.group);
       buildResidentMesh(actor);
       return actor;
@@ -2106,10 +2124,12 @@
         if (modelBounds.isEmpty() || groundBounds.isEmpty()) throw new Error("HOUSE_105のメッシュが空です。");
         var avatarHeight = clamp(modelBounds.getSize(new THREE.Vector3()).y / 8, 0.75, 1.8);
         residents.forEach(function (resident) {
-          resident.height = avatarHeight;
+          resident.height = avatarHeightFor(resident.id, avatarHeight);
           if (resident.mesh) resizeResidentMesh(resident);
           else buildResidentMesh(resident);
         });
+        visitor.height = avatarHeightFor(visitor.id, avatarHeight);
+        if (visitor.mesh) resizeResidentMesh(visitor);
         configureRoomLighting(modelBounds);
         countModelResources(root);
         houseProjection = projectedBounds(root, housePosition, houseTarget);
@@ -2757,6 +2777,8 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       isResidentSpriteInteractive: isResidentSpriteInteractive,
+      avatarHeightFor: avatarHeightFor,
+      spriteScaleCorrectionFor: spriteScaleCorrectionFor,
       meetingSpriteRendersAboveFurniture: meetingSpriteRendersAboveFurniture,
       renderedLivingMeetingSeatEvidence: renderedLivingMeetingSeatEvidence,
       atticWindowOccupied: atticWindowOccupied,
