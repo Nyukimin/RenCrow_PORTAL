@@ -13,11 +13,12 @@
   <script defer src="/assets/living/current-activity.js?v={{.AssetVersion}}"></script>
   <script defer src="/assets/living/world-home.js?v={{.AssetVersion}}"></script>
   <script defer src="/assets/living/meeting-guests.js?v={{.AssetVersion}}"></script>
+  <script defer src="/assets/living/house-person.js?v={{.AssetVersion}}"></script>
   <script defer src="/assets/living/scene.js?v={{.AssetVersion}}"></script>
   <script defer src="/assets/living/living.js?v={{.AssetVersion}}"></script>
 </head>
 <body>
-  <div class="page-shell living" data-board-url="{{.BoardURL}}" data-asset-version="{{.AssetVersion}}" data-world-home-enabled="{{.WorldHomeEnabled}}" data-house-asset-verified="{{.HouseAssetVerified}}" data-house-sha256="{{.HouseAssetSHA256}}">
+  <div class="page-shell living" data-board-url="{{.BoardURL}}" data-asset-version="{{.AssetVersion}}" data-world-home-enabled="{{.WorldHomeEnabled}}" data-house-asset-verified="{{.HouseAssetVerified}}" data-house-sha256="{{.HouseAssetSHA256}}" data-house-person-pack-ready="{{.HousePersonPackReady}}">
     <header class="site-header">
       <a class="brand" href="/" aria-label="RenCrow PORTAL ホーム">
         <span class="brand-mark" aria-hidden="true">R</span>
@@ -49,6 +50,12 @@
         <div class="scene-frame" id="scene-frame" data-view="house">
           <div class="scene-viewport">
             <canvas id="scene" aria-label="RenCrow House のHOUSE_105 3Dシーン" role="img"></canvas>
+            {{if .WorldHomeEnabled}}<details class="sofa-display" aria-label="この画面だけの表示設定">
+              <summary>ソファの演出</summary>
+              <p>実際にソファで読書・休憩中の人だけ、見え方を変えます。</p>
+              <label>読書中<select id="house-sofa-read"><option value="read">座って本</option><option value="magazine">座って雑誌</option><option value="reclineBook">横になって本</option><option value="reclineMagazine">横になって雑誌</option></select></label>
+              <label>休憩中<select id="house-sofa-rest"><option value="relax">座る</option><option value="sleep">横になる</option><option value="sofaTea">お茶</option></select></label>
+            </details>{{end}}
             <div id="scene-heartbeat-bubbles" class="scene-heartbeat-bubbles" aria-live="off"></div>
             <p id="living-game-status" class="scene-game-status" role="status" aria-live="polite" hidden></p>
             <p class="scene-load-status" id="scene-load-status" role="status" aria-live="polite">

@@ -295,3 +295,14 @@ GitHub管理の`ubuntu-latest` runnerが`go test ./...`と`go vet ./...`を、
 ### Reviewed replacement packages (2026-10-13)
 
 The local source is avatar-packages/; see avatar-packages/README.md. Mio uses existing refined DRAFT pixels and provisional settings; Shiro uses finish v2, Kuro uses STATIC v3, and Midori uses the independent-glasses package. Lumina is a separate visual runtime (lumina, Lumina) with six-state brow/lash overlays above front hair. It is not a CORE Chat recipient or IdleChat participant. The existing four conversation choices and Mio/Shiro IdleChat layout remain in effect. Rig values are preserved, not tuned; live rendering and motion are unverified.
+
+### Optional HOUSE skeletal character rendering
+
+The public checkout uses the existing 2D presentation when no complete, digest-verified local HOUSE model pack is available. HOUSE 3D model files, source art, textures and preview captures are intentionally not published here. An authorized private user with a reviewed folder containing `manifest.json` and exactly five GLB files may stage that folder explicitly, from this repository root:
+
+```sh
+go run ./cmd/stage-house-sd3 -source "/path/to/authorized-local-model-folder"
+go build -o build/rencrow-portal ./cmd/rencrow-portal
+```
+
+The staging command verifies the content against the local manifest, only writes the ignored local embedded directory, and refuses to replace different existing data. It does not fetch assets or change access control. Keep an asset-bearing source checkout/build and binary in authorized private storage; do not publish them in Git or public release/CI artifacts. A fresh public checkout needs no private pack and makes no model requests. The existing sprite fallback also handles an individual runtime GLB load failure. Visitor admission and current activity remain with the existing WORLD/CORE contracts.

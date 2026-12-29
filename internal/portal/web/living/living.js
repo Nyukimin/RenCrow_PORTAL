@@ -46,6 +46,20 @@
   const cards = Array.from(document.querySelectorAll("[data-card]"));
   const groups = Array.from(document.querySelectorAll(".resident-group"));
   const filters = Array.from(document.querySelectorAll("[data-filter]"));
+  // Keep the ordinary HOUSE free of the director. The existing, explicit motion review URL
+  // gets controls inside the actual viewport, not an imitation room or a live-world command.
+  if (new URLSearchParams(window.location.search).get("motion")==="preview" && !document.getElementById("motion-preview")) {
+    const frame=document.getElementById("scene-frame");
+    if(frame){
+      const shell=document.createElement("details");shell.id="motion-preview";shell.className="house-director";
+      shell.innerHTML='<summary>動作を試す（ローカル表示）</summary><form id="motion-preview-form">'+
+        '<label>人物 <select name="character"><option value="mio">Mio</option><option value="lumina">Lumina</option><option value="midori">Midori</option><option value="shiro">Shiro</option><option value="kuro">Kuro</option></select></label>'+
+        '<label>場所 <select name="seat"><option value="walk">歩行</option><option value="desk">机</option><option value="sofa">ソファ</option><option value="dining">食卓</option></select></label>'+
+        '<label>動作 <select name="activity"></select></label><label>表情 <select name="expression"><option value="">動作に合わせる</option>'+["通常","喜び","笑顔","悲しみ","怒り","驚き","困惑","照れ","集中","眠気"].map((label,i)=>'<option value="'+i+'">'+label+'</option>').join("")+'</select></label><label><input type="checkbox" name="close" checked>近くで見る</label><button type="submit">再生</button>'+
+        '<button type="button" id="motion-preview-seek">着席へ</button><button type="button" id="motion-preview-stop">終了</button><p id="motion-preview-status" role="status"></p></form>';
+      frame.append(shell);
+    }
+  }
   const motionPreview = document.getElementById("motion-preview");
   const motionPreviewForm = document.getElementById("motion-preview-form");
   const motionPreviewStatus = document.getElementById("motion-preview-status");
@@ -1119,9 +1133,13 @@
     }
   }
 
+  for (const [kind,id] of [["read","house-sofa-read"],["rest","house-sofa-rest"]]) {
+    const selector=document.getElementById(id);
+    selector?.addEventListener("change",()=>callScene("setSofaDisplayStyle",kind,selector.value));
+  }
   if (canvas && typeof window.createHouseScene === "function") {
     try {
-      scene = window.createHouseScene(canvas, { cameraMotionEnabled: viewMotionEnabled, initialView: internalView(activeView), assetVersion: living.dataset.assetVersion, motionPreview: motionPreviewEnabled, manualMotion: true, houseAssetVerified, houseSha256: living.dataset.houseSha256, onResidentActivate: id => { void activateResident(id); } });
+      scene = window.createHouseScene(canvas, { cameraMotionEnabled: viewMotionEnabled, initialView: internalView(activeView), assetVersion: living.dataset.assetVersion, motionPreview: motionPreviewEnabled, manualMotion: true, houseAssetVerified, housePersonPackReady: living.dataset.housePersonPackReady === "true", houseSha256: living.dataset.houseSha256, onResidentActivate: id => { void activateResident(id); } });
       scene.setRenderedLivingSeatObserver?.(renderedSeatAckTarget && !renderedSeatAckConfirmed ? confirmRenderedLivingSeats : null,
         renderedSeatAckTarget && !renderedSeatAckConfirmed ? Object.keys(renderedSeatAckTarget.seats) : []);
       window.housePreview = scene;
@@ -1153,6 +1171,8 @@
     const seek = document.getElementById("motion-preview-seek");
     let resumeWorld = false;
     const button = motionPreviewForm.querySelector('button[type="submit"]');
+    const face=motionPreviewForm.elements.namedItem("expression");
+    face?.addEventListener("change",()=>scene.setMotionExpression?.(face.value===""?null:Number(face.value)));
     function refreshActivities() {
       activity.replaceChildren(...Object.entries(window.houseSDMotion.actions[seat.value]).map(([value, label]) => new Option(label, value)));
       seek.disabled = seat.value === "walk";
@@ -1171,6 +1191,7 @@
         }
         setView("workplace");
         if (await scene.startMotionPreview(character.value, seat.value, activity.value)) {
+          scene.setMotionExpression?.(face?.value===""?null:Number(face?.value));
           scene.setMotionCloseView(close.checked);
           setPaused(false);
           motionPreviewStatus.textContent = "動作サンプルを表示中";

@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/Nyukimin/RenCrow_PORTAL/internal/buildinfo"
+	"github.com/Nyukimin/RenCrow_PORTAL/internal/housepersonpack"
 )
 
 //go:embed web/*
@@ -69,11 +70,12 @@ type pageData struct {
 }
 
 type livingPageData struct {
-	BoardURL           string
-	AssetVersion       string
-	WorldHomeEnabled   bool
-	HouseAssetVerified bool
-	HouseAssetSHA256   string
+	BoardURL             string
+	AssetVersion         string
+	WorldHomeEnabled     bool
+	HouseAssetVerified   bool
+	HouseAssetSHA256     string
+	HousePersonPackReady bool
 }
 
 // NewHandlerはPORTALのHTTP handlerを構築する。
@@ -106,9 +108,15 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("リビング HTMLを解析する: %w", err)
 	}
+	personFiles, personErr := housepersonpack.Read(webFiles, housepersonpack.EmbeddedDir)
+	personReady := personErr == nil
 	livingVersion, err := livingAssetVersion()
 	if err != nil {
 		return nil, err
+	}
+	if personReady {
+		digest := sha256.Sum256(personFiles["manifest.json"])
+		livingVersion += "-" + hex.EncodeToString(digest[:12])
 	}
 	houseAssetVerified := false
 	if cfg.EnableWorldHome {
@@ -130,7 +138,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 		livingData: livingPageData{
 			BoardURL: cfg.BoardURL, AssetVersion: livingVersion,
 			WorldHomeEnabled: cfg.EnableWorldHome, HouseAssetVerified: houseAssetVerified,
-			HouseAssetSHA256: worldHomeHouseSHA256,
+			HouseAssetSHA256: worldHomeHouseSHA256, HousePersonPackReady: personReady,
 		},
 		worldHomeHouseVerified: houseAssetVerified,
 		assets:                 http.FileServer(http.FS(assetFS)),
@@ -174,7 +182,7 @@ func NewHandler(cfg Config) (http.Handler, error) {
 // Fingerprint the small assets that must update together on /living.
 func livingAssetVersion() (string, error) {
 	digest := sha256.New()
-	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "current-activity.js", "world-home.js", "hobby-motion.js", "meeting-guests.js", "scene.js", "living.js", "assets/seated-kit.webp", "assets/seated-muse.webp", "assets/seated-goro.webp"} {
+	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "current-activity.js", "world-home.js", "hobby-motion.js", "meeting-guests.js", "house-person.js", "scene.js", "living.js", "assets/seated-kit.webp", "assets/seated-muse.webp", "assets/seated-goro.webp"} {
 		file, err := webFiles.ReadFile("web/living/" + name)
 		if err != nil {
 			return "", fmt.Errorf("リビングのアセット %s を読む: %w", name, err)
@@ -240,7 +248,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveReadiness(w, r)
 	case strings.HasPrefix(r.URL.Path, "/assets/"):
 		assetPath := path.Clean(strings.TrimPrefix(r.URL.Path, "/assets"))
-		if isWorldPOCAssetPath(assetPath) || assetPath == "/living" || assetPath == "/living/index.html" {
+		if (!h.livingData.HousePersonPackReady && (assetPath == "/living/assets/house-sd3" || strings.HasPrefix(assetPath, "/living/assets/house-sd3/"))) || isWorldPOCAssetPath(assetPath) || assetPath == "/living" || assetPath == "/living/index.html" {
 			http.NotFound(w, r)
 			return
 		}

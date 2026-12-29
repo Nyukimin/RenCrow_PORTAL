@@ -172,7 +172,7 @@
   const actions = {
     walk: { front:"正面", "front-right":"斜め前・右", right:"右", "back-right":"斜め後ろ・右", back:"背面", "back-left":"斜め後ろ・左", left:"左", "front-left":"斜め前・左" },
     dining: { sit:"着席", tea:"お茶", read:"読書", talk:"雑談" },
-    sofa: { sit:"着席", relax:"くつろぐ", sleep:"眠る", read:"読書", talk:"雑談" },
+    sofa: { sit:"着席", relax:"くつろぐ", sleep:"横になって休む", read:"本を読む", magazine:"雑誌を読む", reclineBook:"寝転がって本を読む", reclineMagazine:"寝転がって雑誌を読む", sofaTea:"起き上がってお茶", talk:"雑談" },
     desk: { sit:"着席", type:"パソコン入力", review:"画面を確認", notes:"資料を見てメモ", draw:"タブレット・盤面操作" }
   };
 
@@ -196,7 +196,7 @@
   function clipFor(kind, action, seat, floor, approach) {
     const points = approach.map(point => [point[0], floor, point[1]]);
     const length = points.slice(1).reduce((total, point, index) => total + Math.hypot(point[0] - points[index][0], point[2] - points[index][2]), 0);
-    const active = { sit:1.1, type:3.3, review:3.4, notes:3.7, draw:3.7, tea:3.6, read:4.0, talk:4.2, relax:3.6, sleep:4.4 }[action];
+    const active = { sit:1.1, type:3.3, review:3.4, notes:3.7, draw:3.7, tea:3.6, read:4.0, talk:4.2, relax:3.6, sleep:6.4, magazine:5.5, reclineBook:6.5, reclineMagazine:6.5, sofaTea:8.0 }[action];
     return { kind, action, seat, points, approachSeconds: Math.max(1.3, length / 1.75), active, length };
   }
 

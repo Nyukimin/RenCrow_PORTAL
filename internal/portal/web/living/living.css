@@ -318,3 +318,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid #dfc58f; outline-offs
   .portal-clock-icon { width: 10px; height: 10px; }
   .portal-clock-time { font-size: 12px; }
 }
+
+/* Collapsed unless the user changes the local presentation of confirmed sofa activities. */
+.sofa-display { position:absolute; z-index:4; bottom:10px; left:10px; max-width:min(19rem,calc(100% - 20px)); padding:6px 10px; border:1px solid #687181; border-radius:9px; color:#faf5e8; background:#192333ed; font: 13px/1.4 system-ui,sans-serif; }
+.sofa-display summary { cursor:pointer; min-height:28px; align-content:center; }
+.sofa-display p { margin:7px 0; } .sofa-display label { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:5px 0; }
+.sofa-display select { min-height:36px; font:inherit; color:inherit; background:#263344; border:1px solid #687181; border-radius:5px; }
+
+.house-director { position:absolute; z-index:5; top:8px; left:8px; max-width:min(21rem,calc(100% - 16px)); max-height:70%; overflow:auto; padding:6px 9px; border-radius:9px; color:#faf5e8; background:#192333eb; font:13px/1.5 system-ui,sans-serif; }
+.house-director summary { cursor:pointer; min-height:28px; align-content:center; }
+.house-director form { display:flex; flex-wrap:wrap; gap:6px; padding:7px 0 0; }
+.house-director select,.house-director button { min-height:34px; font:inherit; border:1px solid #687181; border-radius:5px; color:inherit; background:#263344; }.house-director p { flex-basis:100%; margin:0; }

@@ -5,3 +5,7 @@ portal.json
 .env
 .playwright-cli/
 output/
+
+# Private, opt-in HOUSE assets. Never add them to the public repository or release.
+/internal/portal/web/living/assets/house-sd3/
+/internal/portal/web/living/assets/.house-person-staging-*/
