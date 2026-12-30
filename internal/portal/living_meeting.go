@@ -158,6 +158,10 @@ func (h *handler) serveLivingMeetingPost(w http.ResponseWriter, r *http.Request)
 	}
 	_ = json.Unmarshal(body, &action)
 	r.Body = io.NopCloser(bytes.NewReader(body))
+	if action.Action == livingHistoricalDailyCorrectionAction {
+		h.serveLivingHistoricalDailyCorrection(w, r)
+		return
+	}
 	if action.Action == "confirm_living_seated" {
 		h.serveLivingMeetingSeatAcknowledgement(w, r)
 		return

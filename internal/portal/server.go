@@ -110,13 +110,9 @@ func NewHandler(cfg Config) (http.Handler, error) {
 	}
 	personFiles, personErr := housepersonpack.Read(webFiles, housepersonpack.EmbeddedDir)
 	personReady := personErr == nil
-	livingVersion, err := livingAssetVersion()
+	livingVersion, err := livingAssetVersionWithHousePack(personFiles["manifest.json"])
 	if err != nil {
 		return nil, err
-	}
-	if personReady {
-		digest := sha256.Sum256(personFiles["manifest.json"])
-		livingVersion += "-" + hex.EncodeToString(digest[:12])
 	}
 	houseAssetVerified := false
 	if cfg.EnableWorldHome {
@@ -181,6 +177,13 @@ func NewHandler(cfg Config) (http.Handler, error) {
 
 // Fingerprint the small assets that must update together on /living.
 func livingAssetVersion() (string, error) {
+	personFiles, _ := housepersonpack.Read(webFiles, housepersonpack.EmbeddedDir)
+	return livingAssetVersionWithHousePack(personFiles["manifest.json"])
+}
+
+// Both the page handler and callers inspecting its cache version use this
+// function. The optional manifest is supplied only after the full pack validates.
+func livingAssetVersionWithHousePack(verifiedManifest []byte) (string, error) {
 	digest := sha256.New()
 	for _, name := range []string{"living.css", "assets/house-data.js", "sd-motion.js", "current-activity.js", "world-home.js", "hobby-motion.js", "meeting-guests.js", "house-person.js", "scene.js", "living.js", "assets/seated-kit.webp", "assets/seated-muse.webp", "assets/seated-goro.webp"} {
 		file, err := webFiles.ReadFile("web/living/" + name)
@@ -208,7 +211,12 @@ func livingAssetVersion() (string, error) {
 	}); err != nil {
 		return "", fmt.Errorf("趣味のアセットを読む: %w", err)
 	}
-	return hex.EncodeToString(digest.Sum(nil)[:12]), nil
+	version := hex.EncodeToString(digest.Sum(nil)[:12])
+	if verifiedManifest != nil {
+		packDigest := sha256.Sum256(verifiedManifest)
+		version += "-" + hex.EncodeToString(packDigest[:12])
+	}
+	return version, nil
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
