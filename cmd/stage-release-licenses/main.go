@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/Nyukimin/RenCrow_PORTAL/internal/buildinfo"
 )
 
 type stagedFile struct {
@@ -14,6 +16,10 @@ type stagedFile struct {
 }
 
 func main() {
+	if buildInfoHandled, buildInfoExitCode := buildinfo.HandleBuildInfoFlag(os.Args[1:], os.Stdout, os.Stderr); buildInfoHandled {
+		os.Exit(buildInfoExitCode)
+	}
+
 	repository := flag.String("repository", ".", "RenCrow_PORTAL repository root")
 	destination := flag.String("destination", "build", "release layout directory")
 	flag.Parse()

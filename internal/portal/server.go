@@ -13,11 +13,15 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/Nyukimin/RenCrow_PORTAL/internal/buildinfo"
 )
 
 //go:embed web/*
@@ -151,10 +155,16 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveWorldPOCAsset(w, r, "web/world-poc.js", "text/javascript; charset=utf-8")
 	case r.URL.Path == "/world-poc.css":
 		h.serveWorldPOCAsset(w, r, "web/world-poc.css", "text/css; charset=utf-8")
+	case r.URL.Path == "/dev-story-player":
+		h.serveDevStoryPlayerPage(w, r)
+	case r.URL.Path == "/dev-story-player.js":
+		h.serveDevStoryPlayerAsset(w, r, "web/dev-story-player.js", "text/javascript; charset=utf-8")
 	case r.URL.Path == "/health/live":
-		writeJSON(w, http.StatusOK, map[string]any{
+		payload := map[string]any{
 			"ok": true, "status": "live", "service": "rencrow-portal", "runtime": "go",
-		})
+		}
+		addBuildIdentity(r, payload)
+		writeJSON(w, http.StatusOK, payload)
 	case r.URL.Path == "/health/ready":
 		h.serveReadiness(w, r)
 	case strings.HasPrefix(r.URL.Path, "/assets/"):
@@ -170,6 +180,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.serveOtherAPI(w, r)
 		} else if r.URL.Path == "/api/world-poc" || strings.HasPrefix(r.URL.Path, "/api/world-poc/") {
 			h.serveWorldPOCAPI(w, r)
+		} else if r.URL.Path == "/api/dev-story-player" || strings.HasPrefix(r.URL.Path, "/api/dev-story-player/") {
+			h.serveDevStoryPlayerAPI(w, r)
 		} else {
 			h.serveAPI(w, r)
 		}
@@ -198,6 +210,8 @@ func isPortalProxyPath(path string) bool {
 func isProtectedPortalPath(path string) bool {
 	switch path {
 	case "/", "/idlechat", "/chat", "/games", "/lumina", "/world-poc", "/world-poc.js", "/world-poc.css":
+		return true
+	case "/dev-story-player", "/dev-story-player.js":
 		return true
 	}
 	return strings.HasPrefix(path, "/assets/") ||
@@ -252,6 +266,115 @@ func (h *handler) serveWorldPOCAPI(w http.ResponseWriter, r *http.Request) {
 	r.Header.Set(interactionProfileHeader, "portal-world-poc")
 	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api/world-poc")
 	h.proxy.ServeHTTP(w, r)
+}
+
+func (h *handler) serveDevStoryPlayerPage(w http.ResponseWriter, r *http.Request) {
+	if !h.cfg.EnableDevStoryPlayer {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	content, err := webFiles.ReadFile("web/dev-story-player.html")
+	if err != nil {
+		http.Error(w, "dev story player HTMLを読み込めません", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(content)
+}
+
+func (h *handler) serveDevStoryPlayerAsset(w http.ResponseWriter, r *http.Request, assetPath, contentType string) {
+	if !h.cfg.EnableDevStoryPlayer {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	content, err := webFiles.ReadFile(assetPath)
+	if err != nil {
+		http.Error(w, "dev story player assetを読み込めません", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write(content)
+}
+
+// devStoryPlayerActionRequest はブラウザ発actionの実値（option_id）だけを受け取る。
+// identity（package_id/revision/presentation_sha256）は要求bodyから取らず、owner側で確定させる。
+type devStoryPlayerActionRequest struct {
+	Action   string `json:"action"`
+	OptionID string `json:"option_id"`
+}
+
+// devStoryPlayerActionResult はownerの決定的receiptをそのまま転記する応答（状態をPORTALで再計算しない）。
+type devStoryPlayerActionResult struct {
+	Action        string          `json:"action"`
+	OwnerCommand  []string        `json:"owner_command"`
+	OwnerExitCode int             `json:"owner_exit_code"`
+	Status        string          `json:"status"`
+	Detail        string          `json:"detail,omitempty"`
+	OwnerOutput   string          `json:"owner_output"`
+	Session       json.RawMessage `json:"session"`
+}
+
+func (h *handler) serveDevStoryPlayerAPI(w http.ResponseWriter, r *http.Request) {
+	if !h.cfg.EnableDevStoryPlayer {
+		http.NotFound(w, r)
+		return
+	}
+	// dev専用のaction route（既存 /api/dev-story-player prefix内）。ブラウザ発の操作を既存owner経路へ渡す。
+	// 以下のファイル配信は GET/HEAD のみ（非GETは405）という既存pinのまま変更しない。
+	if r.URL.Path == devStoryPlayerActionPath && r.Method == http.MethodPost {
+		h.serveDevStoryPlayerAction(w, r)
+		return
+	}
+	// action pathのGET/HEADはownerが書いたsession実体を読み戻す（UIのloadSession読み出し経路）。
+	if r.URL.Path == devStoryPlayerActionPath && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		h.serveDevStoryPlayerSessionRead(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	devPath := strings.TrimSpace(h.cfg.DevStoryPlayerPath)
+	if devPath == "" {
+		http.NotFound(w, r)
+		return
+	}
+	rest := strings.TrimPrefix(r.URL.Path, "/api/dev-story-player")
+	if rest == "" {
+		http.NotFound(w, r)
+		return
+	}
+	filePath := filepath.Join(devPath, rest)
+	fi, err := os.Stat(filePath)
+	if err != nil || fi.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		http.Error(w, "package fileを読み込めません", http.StatusInternalServerError)
+		return
+	}
+	contentType := http.DetectContentType(data)
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
 }
 
 func (h *handler) serveOtherAPI(w http.ResponseWriter, r *http.Request) {
@@ -617,32 +740,54 @@ func (h *handler) serveReadiness(w http.ResponseWriter, r *http.Request) {
 	}
 	request, err := http.NewRequestWithContext(r.Context(), http.MethodGet, strings.TrimRight(h.cfg.CoreURL, "/")+"/ready", nil)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{
+		payload := map[string]any{
 			"ok": false, "status": "error", "service": "rencrow-portal", "runtime": "go",
 			"error_code": "PORTAL_READINESS_FAILED", "error": err.Error(),
-		})
+		}
+		addBuildIdentity(r, payload)
+		writeJSON(w, http.StatusInternalServerError, payload)
 		return
 	}
 	response, err := h.readiness.Do(request)
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+		payload := map[string]any{
 			"ok": false, "status": "unavailable", "service": "rencrow-portal", "runtime": "go",
 			"error_code": "PORTAL_CORE_UNAVAILABLE", "core": "unreachable",
-		})
+		}
+		addBuildIdentity(r, payload)
+		writeJSON(w, http.StatusServiceUnavailable, payload)
 		return
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+		payload := map[string]any{
 			"ok": false, "status": "unavailable", "service": "rencrow-portal", "runtime": "go",
 			"error_code": "PORTAL_CORE_UNAVAILABLE", "core_status": response.StatusCode,
-		})
+		}
+		addBuildIdentity(r, payload)
+		writeJSON(w, http.StatusServiceUnavailable, payload)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"ok": true, "status": "ready", "service": "rencrow-portal", "runtime": "go", "core": "ready",
-	})
+	}
+	addBuildIdentity(r, payload)
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func addBuildIdentity(r *http.Request, payload map[string]any) {
+	if includesBuildIdentity(r) {
+		payload["build"] = buildinfo.Snapshot()
+	}
+}
+
+func includesBuildIdentity(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
+	values, ok := r.URL.Query()["include_build"]
+	return ok && len(values) == 1 && values[0] == "1"
 }
 
 func setSecurityHeaders(w http.ResponseWriter) {

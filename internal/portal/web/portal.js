@@ -365,6 +365,19 @@
   };
   // Event decisions live in stt_events.js (pure, unit-tested); this file applies the effects.
   const sttEvents = window.RenCrowSTTEvents;
+  // Per-page audio decisions live in audio_coordinator.js (pure, unit-tested); this file applies the
+  // effects. Where the module has not been loaded the same rules are applied inline, so the behaviour of
+  // the existing single playback lane is unchanged.
+  const audioCoordinator = window.RenCrowAudioCoordinator;
+  function audioCoordinatorDecision(input) {
+    if (audioCoordinator) return audioCoordinator.decideAudioAdmission(input);
+    if (input.alreadySeen) return {action: 'duplicate'};
+    return {action: input.laneBusy ? 'queue' : 'start'};
+  }
+  function audioCoordinatorStartDecision(input) {
+    if (audioCoordinator) return audioCoordinator.decideAudioStart(input);
+    return {action: input.laneBusy ? 'wait' : 'start'};
+  }
 
   const actorInfo = {
     user: {label: 'あなた', mark: 'U', color: '#64748b'},
@@ -2007,7 +2020,8 @@
     }
     ttsControl.sessionResponses.set(item.sessionId, item.responseId);
     const chunkKey = `${item.sessionId}|${item.responseId}|${item.utteranceId}|${item.chunkIndex}`;
-    if (ttsControl.seenChunks.has(chunkKey)) return;
+    const admission = audioCoordinatorDecision({laneBusy: ttsControl.playing, alreadySeen: ttsControl.seenChunks.has(chunkKey)});
+    if (admission.action === 'duplicate') return;
     ttsControl.seenChunks.add(chunkKey);
     if (ttsControl.seenChunks.size > 2000) ttsControl.seenChunks.clear();
     ttsControl.responseCounts.set(item.responseId, (ttsControl.responseCounts.get(item.responseId) || 0) + 1);
@@ -2016,7 +2030,7 @@
       return;
     }
     ttsControl.queue.push(item);
-    playNextTTS();
+    if (admission.action === 'start') playNextTTS();
   }
 
   function finishTTSItem(item, status, error) {
@@ -2066,7 +2080,8 @@
   }
 
   function playNextTTS() {
-    if (!ttsControl.enabled || ttsControl.playing || !ttsControl.queue.length) return;
+    if (!ttsControl.enabled || !ttsControl.queue.length) return;
+    if (audioCoordinatorStartDecision({laneBusy: ttsControl.playing}).action === 'wait') return;
     const item = ttsControl.queue.shift();
     if (!isCurrentTTSFence(item)) return;
     const runGeneration = ttsControl.lifecycleGeneration;
