@@ -28,24 +28,33 @@ const (
 
 // ConfigはPORTALプロセスの設定を表す。
 type Config struct {
-	Listen         string   `json:"listen"`
-	CoreURL        string   `json:"core_url"`
-	BoardURL       string   `json:"board_url"`
-	AuthMode       AuthMode `json:"auth_mode"`
-	DefaultMode    Mode     `json:"default_mode"`
-	EnabledModes   []Mode   `json:"enabled_modes"`
-	EnableWorldPOC bool     `json:"enable_world_poc"`
-	EnableWorldHome bool    `json:"enable_world_home"`
+	Listen               string   `json:"listen"`
+	CoreURL              string   `json:"core_url"`
+	BoardURL             string   `json:"board_url"`
+	AuthMode             AuthMode `json:"auth_mode"`
+	DefaultMode          Mode     `json:"default_mode"`
+	EnabledModes         []Mode   `json:"enabled_modes"`
+	EnableWorldPOC       bool     `json:"enable_world_poc"`
+	EnableWorldHome      bool     `json:"enable_world_home"`
+	EnableDevStoryPlayer bool     `json:"enable_dev_story_player"`
+	DevStoryPlayerPath   string   `json:"dev_story_player_path"`
+
+	// DevStoryPlayerOwnerBinary は session owner（StoryPlayer）の既存CLI入口を呼ぶための実行ファイルpath、
+	// DevStoryPlayerSessionFile は ownerが書く既存session JSONへのポインタ（PORTALは状態を二重永続化しない）。
+	// 既定は空＝無効（fail closed）。dev機能の既定無効は維持し、有効化は既存のconfig/env機構だけを通す。
+	DevStoryPlayerOwnerBinary string `json:"dev_story_player_owner_binary"`
+	DevStoryPlayerSessionFile string `json:"dev_story_player_session_file"`
 }
 
 // DefaultConfigは外部へ意図せず公開しない安全な既定値を返す。
 func DefaultConfig() Config {
 	return Config{
-		Listen:       "127.0.0.1:18791",
-		CoreURL:      "http://127.0.0.1:18790",
-		AuthMode:     AuthModeDisabled,
-		DefaultMode:  ModeIdleChat,
-		EnabledModes: []Mode{ModeIdleChat, ModeChat, ModeGames},
+		Listen:               "127.0.0.1:18791",
+		CoreURL:              "http://127.0.0.1:18790",
+		AuthMode:             AuthModeDisabled,
+		DefaultMode:          ModeIdleChat,
+		EnabledModes:         []Mode{ModeIdleChat, ModeChat, ModeGames},
+		EnableDevStoryPlayer: false,
 	}
 }
 
@@ -77,6 +86,15 @@ func LoadConfig(path string) (Config, error) {
 	}
 	if value := strings.TrimSpace(os.Getenv("RENCROW_PORTAL_DEFAULT_MODE")); value != "" {
 		cfg.DefaultMode = Mode(value)
+	}
+	if value := strings.TrimSpace(os.Getenv("RENCROW_PORTAL_DEV_STORY_PLAYER_PATH")); value != "" {
+		cfg.DevStoryPlayerPath = value
+	}
+	if value := strings.TrimSpace(os.Getenv("RENCROW_PORTAL_DEV_STORY_PLAYER_OWNER_BINARY")); value != "" {
+		cfg.DevStoryPlayerOwnerBinary = value
+	}
+	if value := strings.TrimSpace(os.Getenv("RENCROW_PORTAL_DEV_STORY_PLAYER_SESSION_FILE")); value != "" {
+		cfg.DevStoryPlayerSessionFile = value
 	}
 	cfg = cfg.normalized()
 	if err := cfg.Validate(); err != nil {
