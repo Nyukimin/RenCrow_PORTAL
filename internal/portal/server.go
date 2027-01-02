@@ -235,6 +235,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if h.ttsPreviewAuthorized(r) && isTTSPreviewPage(r.URL.Path) {
+		allowPortalTTSAudioBlob(w)
+	}
 	switch {
 	case r.URL.Path == "/" || r.URL.Path == "/idlechat" || r.URL.Path == "/chat" || r.URL.Path == "/games":
 		h.servePage(w, r)
@@ -268,6 +271,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/assets")
 		h.assets.ServeHTTP(w, r)
+	case r.URL.Path == "/api/tts-preview":
+		h.serveTTSPreview(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/"):
 		if r.URL.Path == "/api/living/heartbeat" {
 			h.serveLivingHeartbeat(w, r)
@@ -933,6 +938,10 @@ func (h *handler) servePage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "mode is disabled", http.StatusNotFound)
 		return
 	}
+	// Chat v1 plays fenced WAV downloads through a local blob URL.
+	if mode == ModeChat && r.URL.Query().Get("protocol_version") != "2" {
+		allowPortalTTSAudioBlob(w)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == http.MethodHead {
@@ -1253,6 +1262,14 @@ func includesBuildIdentity(r *http.Request) bool {
 	}
 	values, ok := r.URL.Query()["include_build"]
 	return ok && len(values) == 1 && values[0] == "1"
+}
+
+func allowPortalTTSAudioBlob(w http.ResponseWriter) {
+	const directive = "media-src 'self' blob:"
+	csp := w.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, directive) {
+		w.Header().Set("Content-Security-Policy", csp+"; "+directive)
+	}
 }
 
 func setSecurityHeaders(w http.ResponseWriter) {
